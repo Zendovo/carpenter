@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+
+# local secrets/configuration
+.env
+.env.local
+
+# generated build output
+dist/
+apps/*/dist/
+packages/*/dist/
+.vite/
+*.log
+
+# generated deck artifacts / previews
+*.pptx
+examples/hello/.preview/
+examples/hello/preview.html
+tmp/
+
+# macOS
+.DS_Store
+**/.DS_Store

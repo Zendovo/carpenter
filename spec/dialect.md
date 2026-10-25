@@ -1,0 +1,273 @@
+# pptThing Dialect Spec — v1
+
+The interchange format between AI agents, the renderer, and the pptx writer.
+Everything here is designed around one principle: **correctness is enforced by construction wherever possible; the checker catches the rest.**
+
+> Canonical schema (the enforceable contract): `packages/dialect/schema/deck.schema.json`
+
+## 1. Goals / Non-goals (v1)
+
+**Goals:** background (color/image) · text boxes (titles, paragraphs, bullets) · images · native shapes/lines/connectors/freeforms · charts (column/bar/line/area/pie/doughnut) · themes (12-slot colors + fonts) · layouts with placeholders · slide transitions · speaker notes · deterministic rendering · checker with agent-actionable diagnostics · pptx export.
+
+**Non-goals (deferred):** animation timelines/keyframes, tables, multi-canvas sizes, autofit/shrink, shape rotation/grouping/boolean ops, SmartArt, chart types beyond the six v1 kinds, arbitrary theme/layout import and theme authoring UI, presenter notes view.
+
+## 2. Units & Canvas
+
+| Quantity | Dialect unit | pptx unit | Conversion |
+|---|---|---|---|
+| Position/size | px | EMU | `emu = round(px × 9525)` |
+| Font size | px | centipoints | `sz = round(px × 75)` |
+
+- Canvas is **fixed at 1280×720 px** (16:9). This maps to `12192000 × 6858000` EMU exactly — every integer px is an exact integer EMU. No drift by construction.
+- Fractional px are allowed in the dialect; the writer rounds once, at the boundary. The renderer never rounds.
+- 1px = 0.75pt on this canvas, always. Sizes in this doc are px.
+
+## 3. Document model
+
+```
+deck.json                    ← manifest (deck-level state)
+slides/1.json ...            ← one file per slide
+assets/...                   ← images, referenced by relative path
+```
+
+- **Manifest** owns: version, size, deck title/author (→ docProps), theme, layouts, default background, slide list.
+- **Slide list entries** are either a relative path string or an inline slide object (single-file decks allowed — cheap for agent context).
+- **Slide order = array order.** Ordinals are positional, 1-based: `@pg3` = third entry. Never stored, always derived.
+- **Slide names** are optional (`slide.name`), used as the rail label and written to the slide's `p:cSld@name`; content titles remain separate.
+- **Slide transitions** are optional (`slide.transition`): `{type:"none"|"fade"|"push"|"wipe"|"zoom", duration?:ms, direction?:"left"|"right"|"up"|"down"}`. `direction` applies to push/wipe. PowerPoint quantises duration to fast/med/slow; the app plays the exact ms duration.
+- **Element ids** are explicit, slug-shaped (`s1.title`, `hero-img`), unique per deck, and stable across edits. They are the addressing substrate for `@`-references, inspect-element, diagnostics, and patches. JSON Pointer (`/elements/2/box/h`) is the structural address; ids are the semantic address. The checker maintains the id→pointer map.
+- **z-order = element array order** (painter's algorithm). No z-index property.
+
+### 3.1 Themes and layouts
+
+PowerPoint-style inheritance, with the dialect staying deterministic:
+
+```
+theme (12 color slots + major/minor fonts)
+  └─ slide master (background, text styles, clrMap)
+       └─ layout (named slots: title/body/ctrTitle/subTitle/pic/chart + boxes + style)
+            └─ slide (layout id + content bound to slots)
+```
+
+- `theme.colors` uses the native 12 slots (`dk1`, `lt1`, `dk2`, `lt2`, `accent1..6`, `hlink`, `folHlink`); `theme.fonts` is `{major, minor}`. A run color may be a hex value **or** a theme slot (`"accent1"`), and the writer emits `a:schemeClr` so theme switches recolor existing content.
+- `layouts[]` defines named placeholder slots with a baked box and optional typography. `slide.layout` selects one; `element.slot` binds content to a slot. Boxes are **baked into the slide** so the renderer and checker remain absolute and deterministic.
+- The writer emits real `themeN.xml`, `slideMasterN.xml` and `slideLayoutN.xml` parts plus `p:ph` placeholder shapes, so PowerPoint's **New Slide** gallery uses these layouts and new slides inherit the theme. Existing slides keep their baked geometry (equivalent to direct formatting); "reset to layout" can re-bake.
+- A layout slot that has no element is an **empty placeholder**: text elements may have `paragraphs: []` when they carry a `slot`, and `TEXT_EMPTY` ignores slotted placeholders.
+- Effective background resolution: slide `bg` → layout background → manifest `defaultBackground` → theme `lt1`. The default is emitted as `bg1`, so it follows theme changes; explicit hex stays fixed.
+- The renderer resolves the same theme/layout chain, including slot typography and per-deck fonts.
+
+## 4. Elements
+
+### 4.1 `text`
+
+```jsonc
+{
+  "id": "s1.body", "type": "text", "role": "body",
+  "box": { "x": 60, "y": 160, "w": 560, "h": 420 },
+  "vAlign": "top",                    // top | middle | bottom
+  "paragraphs": [
+    { "runs": [{ "text": "Agenda" }], "align": "left", "level": 0, "bullet": "none" },
+    { "runs": [{ "text": "Growth" }, { "text": " (core)", "bold": true }],
+      "level": 1, "bullet": "dot" }
+  ]
+}
+```
+
+- `paragraphs[]` → `a:p`; `runs[]` → `a:r`. A run is `{text, bold?, italic?, underline?, size?, color?, font?}`.
+- `bullet`: `none | dot | dash | number` → `buNone / buChar "•" / buChar "–" / buAutoNum`.
+- `level`: 0–4 → `a:pPr lvl`, indent/bullet metrics inherited from the shipped master's 5-level `lstStyle`.
+- `font`: `major | minor` (theme slots). v1 exposes no other fonts.
+- **No autofit in v1.** Text that doesn't fit its box is a checker **error**, not silent shrink. This is deliberate: it makes overflow an agent-visible failure instead of a Chrome-vs-PowerPoint drift.
+- `role` is a free-form semantic hint (`title`, `subtitle`, `body`, `caption`, …). v1: defaults + checker context only. The role-based layouter (model emits roles, deterministic pass fills boxes) is v2 sugar — the file format is already 100% absolute geometry.
+
+### 4.2 `image`
+
+```jsonc
+{ "id": "hero-img", "type": "image", "role": "image",
+  "box": { "x": 660, "y": 160, "w": 560, "h": 420 },
+  "src": "assets/hero.png",           // deck-relative path or data: URI
+  "fit": "contain", "alt": "…" }
+```
+
+`fit` semantics shared by renderer (`object-fit`) and writer (`srcRect` crop math): `fill` = stretch to box, `contain` = fit inside, letterbox, `cover` = fill box, crop. `alt` → `descr` attribute.
+
+### 4.3 `chart`
+
+```jsonc
+{ "id": "s2.market", "type": "chart", "role": "chart",
+  "box": { "x": 80, "y": 160, "w": 1120, "h": 480 },
+  "chart": {
+    "kind": "column",                       // column | bar | line | area | pie | doughnut
+    "title": "Hours saved per quarter",
+    "categories": ["Q1", "Q2", "Q3", "Q4"],
+    "series": [
+      { "name": "Hours saved", "values": [12, 19, 24, 31] },
+      { "name": "Meetings avoided", "values": [4, 7, 9, 12] }
+    ],
+    "stacked": false,                       // bar/column/area only
+    "legend": true, "dataLabels": false,
+    "colors": ["#6366F1", "#8B5CF6"]        // optional series palette
+  } }
+```
+
+- `series[i].values.length` must equal `categories.length`; every series is numbers.
+- Pie/doughnut render the **first series only**; additional series are a warning.
+- The chart is a **native chart**, never a bitmap: the writer emits a `c:chart` part with cached categories/values, series styling, a native plot type, and an embedded workbook (so PowerPoint can edit the data). The HTML renderer draws an equivalent SVG from the same spec.
+- Chart text colors adapt to the slide background so labels stay readable on light and dark slides.
+
+### 4.4 `shape` / lines
+
+```jsonc
+{ "id": "s1.box", "type": "shape", "role": "shape",
+  "box": { "x": 80, "y": 120, "w": 320, "h": 200 },
+  "shape": "roundRect",                 // rect | roundRect | ellipse | triangle | diamond | hexagon | star5
+  "fill": "accent1",                    // color ref, hex, or "none"
+  "stroke": { "color": "dk1", "width": 2, "dash": "solid" },
+  "flipH": false, "flipV": false }
+
+{ "id": "s1.arrow", "type": "shape", "role": "line",
+  "box": { "x": 440, "y": 200, "w": 360, "h": 160 },
+  "shape": "arrow",                     // line | arrow | elbow | curve | polyline | scribble
+  "fill": "none",
+  "stroke": { "color": "accent2", "width": 3, "dash": "dash" },
+  "arrow": "end" }                      // end | start | both
+
+{ "id": "s1.wave", "type": "shape",
+  "box": { "x": 200, "y": 400, "w": 500, "h": 180 },
+  "shape": "polyline",
+  "points": [{ "x": 0, "y": 0.8 }, { "x": 0.4, "y": 0.1 }, { "x": 1, "y": 0.5 }] }
+```
+
+- Filled presets map to native `a:prstGeom`. `line`/`arrow`/`elbow`/`curve` map to native **connectors** (`p:cxnSp` with `line` / `bentConnector3` / `curvedConnector3`) and arrowheads (`a:headEnd`/`a:tailEnd`).
+- `polyline`/`scribble` map to native **freeforms** (`p:sp` + `a:custGeom` path); `points` are normalised to the box and must contain at least two points.
+- `flipH`/`flipV` map to `a:xfrm@flipH/@flipV`, so a connector drawn right-to-left/top-to-bottom keeps its arrow end.
+- Stroke width is px (writer rounds to EMU). `dash` maps to `solid` / `dash` / `sysDot`.
+- Shapes are decorative in v1 (no text body); use a text element for labels.
+
+### 4.5 Background (slide-level)
+
+```jsonc
+"bg": { "color": "#0F172A" }                       // solid
+"bg": { "image": "assets/bg.jpg", "fit": "cover" } // image (color behind = defaultBackground)
+```
+
+Absent `bg` → layout background → manifest `defaultBackground` → theme `lt1`. Renderer and writer implement identical semantics. **Both always resolve the effective background** — the exporter writes an explicit `p:bg` (`bg1` for the theme default) so viewers that ignore the master background (e.g. Keynote) still show the right color, and theme switches still recolor it.
+
+### 4.6 Notes
+
+`"notes": "string"` on a slide → notesSlide part. Plain text, no runs, v1.
+
+## 5. Rendering contract
+
+The renderer is a **pure function of the IR**: same IR + loaded fonts ⇒ same pixels.
+
+- Stage: `<div class="stage" style="width:1280px;height:720px;position:relative;overflow:hidden">`.
+- Each element → `div[data-id][data-type]`, `position:absolute`, inline styles from `box`. Background image sits behind via z-order of a stage-level layer.
+- Text elements render paragraphs as block elements with CSS `list-style` for bullets; run styles map 1:1 (`font-weight`, `font-style`, `text-decoration`, `color`, `font-size: Npx`).
+- Images: `<img>` with `object-fit: fill|contain|cover` — same crop math the writer does with `srcRect`.
+- No responsive layout inside the stage; outer scaling uses CSS `transform: scale()` only (does not affect layout math).
+- **The renderer is also the measurement oracle** (see checker). It must await `document.fonts.ready` before measuring, and expose: per-element `getBoundingClientRect`, text overflow (`scrollHeight/scrollWidth` vs box), and hit-testing (`elementFromPoint → data-id`) for click-to-prompt and inspect.
+
+## 6. Checker contract
+
+Three stages, each IR-agnostic in principle, JSON-native in practice:
+
+1. **Schema** — JSON Schema validation. Hard reject. (Constrained decoding makes this ~free at generation time.)
+2. **Static semantics** — pure functions over the tree.
+3. **Measured semantics** — runs against the live renderer.
+
+Output is a uniform diagnostic:
+
+```jsonc
+{ "level": "error",            // error | warning
+  "code": "TEXT_OVERFLOW",
+  "target": "s1.body",         // element id, or JSON Pointer when pre-id
+  "message": "needs ~470px, box is 420px",
+  "fixes": [ { "op": "replace", "path": "/elements/1/box/h", "value": 470 } ] }
+```
+
+`fixes` are **JSON Patch (RFC 6902) ops against the slide document** — the diagnostic and the repair share one format, so the eval loop is: *emit → check → apply fixes → re-check*, exit condition **zero errors** (warnings surfaced, never blocking).
+
+### Codes (v1)
+
+| Code | Stage | Level | Condition |
+|---|---|---|---|
+| `SCHEMA` | 1 | error | schema violation (target = pointer) |
+| `ID_DUP` | 2 | error | element id not unique in deck |
+| `LAYOUT_UNKNOWN` | 2 | error | `slide.layout` does not exist |
+| `LAYOUT_DUP` | 2 | error | duplicate layout id |
+| `LAYOUT_OFF_CANVAS` | 2 | error | layout slot box outside the canvas |
+| `SLOT_UNKNOWN` | 2 | error | `element.slot` does not exist in the layout |
+| `SLOT_DUP` | 2 | error | slot used by more than one element (or duplicate slot id) |
+| `GEOM_OFF_CANVAS` | 2 | error | box not fully inside 0,0,1280,720 |
+| `TEXT_EMPTY` | 2 | error | paragraph of only whitespace |
+| `IMAGE_UNREADABLE` | 2 | error | src missing/undecodable |
+| `CHART_EMPTY` | 2 | error | chart has no categories or series |
+| `CHART_DATA_MISMATCH` | 2 | error | series values ≠ category count |
+| `CHART_MULTI_SERIES` | 2 | warning | pie/doughnut ignores series after the first |
+| `SHAPE_POINTS` | 2 | error | polyline/scribble has fewer than two points |
+| `TEXT_OVERFLOW` | 3 | error | measured text exceeds box |
+| `GEOM_OVERLAP` | 2 | warning | element pairs intersect (advisory — overlap is often intentional) |
+| `IMAGE_ASPECT` | 3 | warning | `fit:"fill"` distorts aspect ratio >5% |
+| `CONTRAST_LOW` | 3 | warning | text color vs. background beneath < 4.5:1 |
+
+## 7. pptx mapping (writer = pure function IR → OPC bundle)
+
+| Dialect | OOXML target |
+|---|---|
+| `theme.colors` | `a:theme/a:themeElements/a:clrScheme` |
+| `theme.fonts` | `a:fontScheme` major/minor Latin typefaces |
+| theme color ref (`"accent1"`) | `a:schemeClr val="accent1"` |
+| `layouts[]` | `ppt/slideLayouts/slideLayoutN.xml` + master `p:sldLayoutIdLst` |
+| layout slot | layout `p:sp` with `p:ph type/idx` + `a:xfrm` + `a:lstStyle` |
+| `slide.layout` | slide rel → `../slideLayouts/slideLayoutN.xml` |
+| `element.slot` | `p:nvPr/p:ph` on the slide shape |
+| effective default background | `p:bg` with `a:schemeClr val="bg1"` |
+| `box` | `a:off` / `a:ext` (×9525) |
+| slide `bg.color` | `p:bg/a:solidFill/srgbClr` |
+| slide `bg.image` | `p:bg/a:blipFill` + media part + rel |
+| text element | `p:sp` with `txBox="1"` |
+| `paragraphs` | `a:p` elements |
+| `level` | `a:pPr lvl="n"` |
+| `bullet` | `buNone` / `buChar` / `buAutoNum` |
+| `align` | `a:pPr algn="l|ctr|r|just"` |
+| `runs` | `a:r/a:t` (XML-escaped), `a:rPr b/i/u/sz` |
+| run `size` | `sz = px×75` (centipoints) |
+| run `color` | `a:rPr/a:solidFill/srgbClr` |
+| `vAlign` | `a:bodyPr anchor="t|ctr|b"` |
+| image `fit:"fill"` | `a:blipFill/a:stretch` |
+| image `contain/cover` | `a:blipFill/a:srcRect` crop percentages |
+| chart element | `p:graphicFrame` → `c:chart` part + package rel |
+| chart kind | `c:barChart` / `c:lineChart` / `c:areaChart` / `c:pieChart` / `c:doughnutChart` |
+| chart categories/values | `c:strRef` / `c:numRef` caches + `Sheet1` formulas |
+| chart series colors | `c:ser/c:spPr`; pie slice colors via `c:dPt` |
+| chart data for editing | embedded `Microsoft_Excel_WorksheetN.xlsx` (real workbook, not an image) |
+| chart text | `c:txPr` per element, color matched to the slide background |
+| shape preset | `p:sp` + `a:prstGeom prst="rect|roundRect|ellipse|triangle|diamond|hexagon|star5"` |
+| line/arrow/elbow/curve | `p:cxnSp` + `a:prstGeom prst="line|bentConnector3|curvedConnector3"` + `a:ln` arrowheads |
+| polyline/scribble | `p:sp` + `a:custGeom/a:pathLst` + `a:noFill` |
+| shape fill/stroke | `a:solidFill` / `a:noFill` / `a:ln` (`a:prstDash`) |
+| `flipH`/`flipV` | `a:xfrm@flipH` / `@flipV` |
+| slide transition | `p:transition` + `p:fade` / `p:push` / `p:wipe` / `p:zoom` (spd fast/med/slow) |
+| notes | notesSlide part |
+| element order | `p:spTree` child order |
+| deck title/author | `docProps/core.xml` |
+
+The writer emits a **theme part from the deck manifest**, plus a slide master and one layout part per `layouts[]` entry. Runs/backgrounds with theme refs become `a:schemeClr`; explicit hex stays RGB. The renderer resolves the same chain, so theme switches affect everything that references slots and leave explicit overrides fixed.
+
+## 8. Versioning & extension policy
+
+- `"version": 1` frozen. Additive changes bump minor; any change that alters meaning of existing documents bumps major.
+- Unknown properties are **rejected** (no silent pass-through — the anti-OOXML lesson).
+- Escape hatch: an `ext` object on elements/slides/manifest, reserved for tool-private metadata, never rendered, never exported. Schema-defined features must go through real versioning.
+
+## 9. Open questions for the PoC
+
+1. **Font availability on the viewer's machine** — the default deck theme uses Arial so exports are portable; custom theme fonts are names only and viewers fall back if absent. Future: warn on missing fonts or offer embedded-font licensing.
+2. **Bullet metrics** — master `lstStyle` indents must match renderer CSS padding exactly; needs one calibration pass.
+3. **Overlap warning noise** — decide threshold or drop after first dogfood.
+4. **Markdown → runs** helper (inline `**bold**` in agent output) — parser lives where: agent-side convention or compiler frontend?
+5. **Multi-slide transactions** — patch format spans one slide doc today; deck-level ops (reorder, delete) target the manifest. Confirm the two-doc patch model holds in practice.
+6. **Baked vs inherited layout geometry** — v1 bakes layout boxes into slides (deterministic); true placeholder inheritance (layout edits reflow existing slides) is deferred.
+7. **Presenter view + notes** — Present currently mirrors the slide fullscreen; a second-display presenter view with notes/timer is deferred.
+8. **Shape editing UX** — v1 inserts/draws shapes and exposes fill/stroke via the dialect/agent; a direct fill/stroke inspector and connector routing handles are deferred.

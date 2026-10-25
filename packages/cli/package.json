@@ -1,0 +1,12 @@
+{
+  "name": "@pptthing/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@pptthing/dialect": "*",
+    "@pptthing/fonts": "*",
+    "@pptthing/renderer": "*",
+    "@pptthing/writer": "*",
+    "esbuild": "^0.25.0"
+  }
+}

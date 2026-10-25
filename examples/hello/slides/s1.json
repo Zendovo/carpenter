@@ -1,0 +1,56 @@
+{
+  "id": "s1",
+  "bg": {
+    "color": "#0F172A"
+  },
+  "notes": "Opening line: decks are code now.",
+  "elements": [
+    {
+      "id": "s1.title",
+      "type": "text",
+      "role": "title",
+      "box": {
+        "x": 80,
+        "y": 240,
+        "w": 1120,
+        "h": 120
+      },
+      "vAlign": "middle",
+      "paragraphs": [
+        {
+          "runs": [
+            {
+              "text": "Q3 Strategy",
+              "bold": true,
+              "size": 64,
+              "color": "#F8FAFC",
+              "font": "major"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s1.subtitle",
+      "type": "text",
+      "role": "subtitle",
+      "box": {
+        "x": 80,
+        "y": 380,
+        "w": 1120,
+        "h": 60
+      },
+      "paragraphs": [
+        {
+          "runs": [
+            {
+              "text": "AI-native decks, built on a checked dialect",
+              "size": 24,
+              "color": "#94A3B8"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

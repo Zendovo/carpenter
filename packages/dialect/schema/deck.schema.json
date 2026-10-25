@@ -1,0 +1,421 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pptthing.dev/schema/v1/deck.schema.json",
+  "title": "pptThing dialect v1",
+  "$comment": "Root validates a deck manifest. Slides validate via $defs.slide (inline or standalone file). All objects reject unknown properties.",
+  "$ref": "#/$defs/deck",
+  "$defs": {
+    "deck": {
+      "type": "object",
+      "properties": {
+        "version": { "const": 1 },
+        "title": { "type": "string", "maxLength": 200 },
+        "author": { "type": "string", "maxLength": 200 },
+        "size": {
+          "type": "object",
+          "properties": { "w": { "const": 1280 }, "h": { "const": 720 } },
+          "additionalProperties": false,
+          "required": ["w", "h"]
+        },
+        "defaultBackground": { "$ref": "#/$defs/background" },
+        "theme": { "$ref": "#/$defs/theme" },
+        "layouts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/layout" },
+          "maxItems": 20
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "type": "string", "pattern": "\\.json$", "$comment": "path to a slide file, deck-root relative" },
+              { "$ref": "#/$defs/slide" }
+            ]
+          }
+        },
+        "ext": { "type": "object" }
+      },
+      "required": ["version", "slides"],
+      "additionalProperties": false
+    },
+
+    "slide": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "name": { "type": "string", "maxLength": 100 },
+        "layout": { "$ref": "#/$defs/slug" },
+        "bg": { "$ref": "#/$defs/background" },
+        "transition": { "$ref": "#/$defs/transition" },
+        "notes": { "type": "string", "maxLength": 10000 },
+        "elements": { "type": "array", "items": { "$ref": "#/$defs/element" } },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "elements"],
+      "additionalProperties": false
+    },
+
+    "background": {
+      "type": "object",
+      "properties": {
+        "color": { "$ref": "#/$defs/colorRef" },
+        "image": { "type": "string", "$comment": "deck-relative path or data: URI" },
+        "fit": { "enum": ["fill", "cover"] }
+      },
+      "anyOf": [{ "required": ["color"] }, { "required": ["image"] }],
+      "additionalProperties": false
+    },
+
+    "element": {
+      "oneOf": [
+        { "$ref": "#/$defs/textElement" },
+        { "$ref": "#/$defs/imageElement" },
+        { "$ref": "#/$defs/chartElement" },
+        { "$ref": "#/$defs/shapeElement" }
+      ]
+    },
+
+    "textElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "text" },
+        "role": { "type": "string", "maxLength": 40 },
+        "slot": { "$ref": "#/$defs/slug" },
+        "box": { "$ref": "#/$defs/box" },
+        "vAlign": { "enum": ["top", "middle", "bottom"] },
+        "paragraphs": { "type": "array", "items": { "$ref": "#/$defs/paragraph" }, "minItems": 0 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "paragraphs"],
+      "additionalProperties": false
+    },
+
+    "imageElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "image" },
+        "role": { "type": "string", "maxLength": 40 },
+        "slot": { "$ref": "#/$defs/slug" },
+        "box": { "$ref": "#/$defs/box" },
+        "src": { "type": "string", "minLength": 1 },
+        "fit": { "enum": ["fill", "contain", "cover"] },
+        "alt": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "src"],
+      "additionalProperties": false
+    },
+
+    "chartElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "chart" },
+        "role": { "type": "string", "maxLength": 40 },
+        "slot": { "$ref": "#/$defs/slug" },
+        "box": { "$ref": "#/$defs/box" },
+        "chart": { "$ref": "#/$defs/chart" },
+        "alt": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "chart"],
+      "additionalProperties": false
+    },
+
+    "shapeElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "shape" },
+        "role": { "type": "string", "maxLength": 40 },
+        "box": { "$ref": "#/$defs/box" },
+        "shape": {
+          "enum": [
+            "rect",
+            "roundRect",
+            "ellipse",
+            "triangle",
+            "diamond",
+            "hexagon",
+            "star5",
+            "line",
+            "arrow",
+            "elbow",
+            "curve",
+            "polyline",
+            "scribble"
+          ]
+        },
+        "fill": {
+          "oneOf": [{ "$ref": "#/$defs/colorRef" }, { "const": "none" }]
+        },
+        "stroke": {
+          "type": "object",
+          "properties": {
+            "color": { "$ref": "#/$defs/colorRef" },
+            "width": { "type": "number", "minimum": 0, "maximum": 50 },
+            "dash": { "enum": ["solid", "dash", "dot"] }
+          },
+          "additionalProperties": false
+        },
+        "arrow": { "enum": ["end", "start", "both"] },
+        "flipH": { "type": "boolean" },
+        "flipV": { "type": "boolean" },
+        "points": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/point" },
+          "minItems": 2,
+          "maxItems": 2000
+        },
+        "alt": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "shape"],
+      "additionalProperties": false
+    },
+
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
+
+    "transition": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["none", "fade", "push", "wipe", "zoom"] },
+        "duration": { "type": "number", "minimum": 100, "maximum": 5000 },
+        "direction": { "enum": ["left", "right", "up", "down"] }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+
+    "chart": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["column", "bar", "line", "area", "pie", "doughnut"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "categories": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 100 },
+          "minItems": 1,
+          "maxItems": 50
+        },
+        "series": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/chartSeries" },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "stacked": { "type": "boolean" },
+        "legend": { "type": "boolean" },
+        "dataLabels": { "type": "boolean" },
+        "colors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/colorRef" },
+          "minItems": 1,
+          "maxItems": 12
+        }
+      },
+      "required": ["kind", "categories", "series"],
+      "additionalProperties": false
+    },
+
+    "chartSeries": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "values": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 1,
+          "maxItems": 50
+        }
+      },
+      "required": ["name", "values"],
+      "additionalProperties": false
+    },
+
+    "paragraph": {
+      "type": "object",
+      "properties": {
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/run" }, "minItems": 1 },
+        "align": { "enum": ["left", "center", "right", "justify"] },
+        "level": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "bullet": { "enum": ["none", "dot", "dash", "number"] },
+        "spaceBefore": { "type": "number", "minimum": 0, "$comment": "px" },
+        "spaceAfter": { "type": "number", "minimum": 0, "$comment": "px" }
+      },
+      "required": ["runs"],
+      "additionalProperties": false
+    },
+
+    "run": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "minLength": 1 },
+        "bold": { "type": "boolean" },
+        "italic": { "type": "boolean" },
+        "underline": { "type": "boolean" },
+        "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 400, "$comment": "px; 1px = 0.75pt" },
+        "color": { "$ref": "#/$defs/colorRef" },
+        "font": { "enum": ["major", "minor"] }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+
+    "box": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1280 },
+        "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 720 }
+      },
+      "required": ["x", "y", "w", "h"],
+      "additionalProperties": false
+    },
+
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+
+    "colorRef": {
+      "oneOf": [
+        { "$ref": "#/$defs/color" },
+        {
+          "enum": [
+            "dk1",
+            "lt1",
+            "dk2",
+            "lt2",
+            "accent1",
+            "accent2",
+            "accent3",
+            "accent4",
+            "accent5",
+            "accent6",
+            "hlink",
+            "folHlink"
+          ]
+        }
+      ]
+    },
+
+    "theme": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 200 },
+        "colors": {
+          "type": "object",
+          "properties": {
+            "dk1": { "$ref": "#/$defs/color" },
+            "lt1": { "$ref": "#/$defs/color" },
+            "dk2": { "$ref": "#/$defs/color" },
+            "lt2": { "$ref": "#/$defs/color" },
+            "accent1": { "$ref": "#/$defs/color" },
+            "accent2": { "$ref": "#/$defs/color" },
+            "accent3": { "$ref": "#/$defs/color" },
+            "accent4": { "$ref": "#/$defs/color" },
+            "accent5": { "$ref": "#/$defs/color" },
+            "accent6": { "$ref": "#/$defs/color" },
+            "hlink": { "$ref": "#/$defs/color" },
+            "folHlink": { "$ref": "#/$defs/color" }
+          },
+          "required": [
+            "dk1",
+            "lt1",
+            "dk2",
+            "lt2",
+            "accent1",
+            "accent2",
+            "accent3",
+            "accent4",
+            "accent5",
+            "accent6",
+            "hlink",
+            "folHlink"
+          ],
+          "additionalProperties": false
+        },
+        "fonts": {
+          "type": "object",
+          "properties": {
+            "major": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "minor": { "type": "string", "minLength": 1, "maxLength": 100 }
+          },
+          "required": ["major", "minor"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["colors", "fonts"],
+      "additionalProperties": false
+    },
+
+    "layout": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "name": { "type": "string", "maxLength": 100 },
+        "background": {
+          "type": "object",
+          "properties": { "color": { "$ref": "#/$defs/colorRef" } },
+          "required": ["color"],
+          "additionalProperties": false
+        },
+        "slots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/layoutSlot" },
+          "maxItems": 20
+        }
+      },
+      "required": ["id", "slots"],
+      "additionalProperties": false
+    },
+
+    "layoutSlot": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "placeholder": {
+          "enum": ["title", "body", "ctrTitle", "subTitle", "pic", "chart"]
+        },
+        "idx": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "box": { "$ref": "#/$defs/box" },
+        "style": { "$ref": "#/$defs/slotStyle" }
+      },
+      "required": ["id", "placeholder", "box"],
+      "additionalProperties": false
+    },
+
+    "slotStyle": {
+      "type": "object",
+      "properties": {
+        "font": { "enum": ["major", "minor"] },
+        "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 400 },
+        "color": { "$ref": "#/$defs/colorRef" },
+        "bold": { "type": "boolean" },
+        "italic": { "type": "boolean" },
+        "align": { "enum": ["left", "center", "right", "justify"] },
+        "vAlign": { "enum": ["top", "middle", "bottom"] }
+      },
+      "additionalProperties": false
+    },
+
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*(\\.[a-zA-Z0-9_-]+)*$",
+      "maxLength": 80
+    }
+  }
+}

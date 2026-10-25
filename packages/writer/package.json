@@ -1,0 +1,10 @@
+{
+  "name": "@pptthing/writer",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@pptthing/dialect": "*",
+    "fflate": "^0.8.2"
+  }
+}

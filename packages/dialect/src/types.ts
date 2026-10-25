@@ -1,0 +1,240 @@
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Run {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  size?: number;
+  color?: ColorRef;
+  font?: "major" | "minor";
+}
+
+export type ThemeColorKey =
+  | "dk1"
+  | "lt1"
+  | "dk2"
+  | "lt2"
+  | "accent1"
+  | "accent2"
+  | "accent3"
+  | "accent4"
+  | "accent5"
+  | "accent6"
+  | "hlink"
+  | "folHlink";
+
+/** A hex color (`#RRGGBB`) or a theme slot such as `accent1` / `dk1`. */
+export type ColorRef = string;
+
+export interface ThemeColors {
+  dk1: string;
+  lt1: string;
+  dk2: string;
+  lt2: string;
+  accent1: string;
+  accent2: string;
+  accent3: string;
+  accent4: string;
+  accent5: string;
+  accent6: string;
+  hlink: string;
+  folHlink: string;
+}
+
+export interface Theme {
+  name?: string;
+  description?: string;
+  colors: ThemeColors;
+  fonts: { major: string; minor: string };
+}
+
+export type PlaceholderType =
+  | "title"
+  | "body"
+  | "ctrTitle"
+  | "subTitle"
+  | "pic"
+  | "chart";
+
+export interface SlotStyle {
+  font?: "major" | "minor";
+  size?: number;
+  color?: ColorRef;
+  bold?: boolean;
+  italic?: boolean;
+  align?: "left" | "center" | "right" | "justify";
+  vAlign?: "top" | "middle" | "bottom";
+}
+
+export interface LayoutSlot {
+  id: string;
+  placeholder: PlaceholderType;
+  idx?: number;
+  box: Box;
+  style?: SlotStyle;
+}
+
+export interface Layout {
+  id: string;
+  name?: string;
+  /** Layout backgrounds are solid colors for now (theme ref or hex). */
+  background?: { color: ColorRef };
+  slots: LayoutSlot[];
+}
+
+export interface Paragraph {
+  runs: Run[];
+  align?: "left" | "center" | "right" | "justify";
+  level?: number;
+  bullet?: "none" | "dot" | "dash" | "number";
+  spaceBefore?: number;
+  spaceAfter?: number;
+}
+
+export interface TextElement {
+  id: string;
+  type: "text";
+  role?: string;
+  slot?: string;
+  box: Box;
+  vAlign?: "top" | "middle" | "bottom";
+  paragraphs: Paragraph[];
+  ext?: Record<string, unknown>;
+}
+
+export interface ImageElement {
+  id: string;
+  type: "image";
+  role?: string;
+  slot?: string;
+  box: Box;
+  src: string;
+  fit?: "fill" | "contain" | "cover";
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type ChartKind = "column" | "bar" | "line" | "area" | "pie" | "doughnut";
+
+export type ShapeKind =
+  | "rect"
+  | "roundRect"
+  | "ellipse"
+  | "triangle"
+  | "diamond"
+  | "hexagon"
+  | "star5"
+  | "line"
+  | "arrow"
+  | "elbow"
+  | "curve"
+  | "polyline"
+  | "scribble";
+
+export interface Point {
+  /** Normalised to the shape box: 0..1. */
+  x: number;
+  y: number;
+}
+
+export interface ShapeStroke {
+  color?: ColorRef;
+  width?: number;
+  dash?: "solid" | "dash" | "dot";
+}
+
+export interface ShapeElement {
+  id: string;
+  type: "shape";
+  role?: string;
+  box: Box;
+  shape: ShapeKind;
+  fill?: ColorRef | "none";
+  stroke?: ShapeStroke;
+  arrow?: "end" | "start" | "both";
+  /** Polyline/scribble points, normalised to the box. */
+  points?: Point[];
+  flipH?: boolean;
+  flipV?: boolean;
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export interface ChartSeries {
+  name: string;
+  values: number[];
+}
+
+export interface ChartSpec {
+  kind: ChartKind;
+  title?: string;
+  categories: string[];
+  series: ChartSeries[];
+  /** Bar/column/area only: stack series instead of clustering them. */
+  stacked?: boolean;
+  legend?: boolean;
+  dataLabels?: boolean;
+  /** Series palette (pie/doughnut use it per slice). Hex or theme slot. */
+  colors?: ColorRef[];
+}
+
+export interface ChartElement {
+  id: string;
+  type: "chart";
+  role?: string;
+  slot?: string;
+  box: Box;
+  chart: ChartSpec;
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type Element = TextElement | ImageElement | ChartElement | ShapeElement;
+
+export type TransitionType = "none" | "fade" | "push" | "wipe" | "zoom";
+
+export interface Transition {
+  type: TransitionType;
+  /** Milliseconds; OOXML speed is quantised to fast/med/slow. */
+  duration?: number;
+  direction?: "left" | "right" | "up" | "down";
+}
+
+export interface Background {
+  color?: ColorRef;
+  image?: string;
+  fit?: "fill" | "cover";
+}
+
+export interface Slide {
+  id: string;
+  name?: string;
+  layout?: string;
+  bg?: Background;
+  transition?: Transition;
+  notes?: string;
+  elements: Element[];
+  ext?: Record<string, unknown>;
+}
+
+export interface Deck {
+  version: 1;
+  title?: string;
+  author?: string;
+  size?: { w: 1280; h: 720 };
+  theme?: Theme;
+  layouts?: Layout[];
+  defaultBackground?: Background;
+  slides: (string | Slide)[];
+  ext?: Record<string, unknown>;
+}
+
+export const CANVAS = { w: 1280, h: 720 } as const;
+
+export type ElementDoc = { slideIndex: number; doc: Slide; pointerPrefix: string };

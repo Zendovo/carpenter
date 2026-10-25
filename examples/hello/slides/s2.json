@@ -1,0 +1,106 @@
+{
+  "id": "s2",
+  "notes": "Walk the roadmap left to right.",
+  "elements": [
+    {
+      "id": "s2.title",
+      "type": "text",
+      "role": "title",
+      "box": {
+        "x": 60,
+        "y": 48,
+        "w": 1160,
+        "h": 80
+      },
+      "paragraphs": [
+        {
+          "runs": [
+            {
+              "text": "Roadmap",
+              "bold": true,
+              "size": 44,
+              "color": "#0F172A"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2.body",
+      "type": "text",
+      "role": "body",
+      "box": {
+        "x": 60,
+        "y": 180,
+        "w": 560,
+        "h": 420
+      },
+      "paragraphs": [
+        {
+          "runs": [
+            {
+              "text": "Dialect v1: text, images, backgrounds"
+            }
+          ],
+          "bullet": "dot"
+        },
+        {
+          "runs": [
+            {
+              "text": "Checker with actionable diagnostics"
+            }
+          ],
+          "bullet": "dot"
+        },
+        {
+          "runs": [
+            {
+              "text": "pptx writer as a pure function"
+            }
+          ],
+          "bullet": "dot"
+        },
+        {
+          "runs": [
+            {
+              "text": "Why it beats HTML"
+            }
+          ],
+          "bullet": "dash",
+          "level": 1
+        },
+        {
+          "runs": [
+            {
+              "text": "absolute geometry, no drift"
+            }
+          ],
+          "bullet": "none",
+          "level": 2
+        },
+        {
+          "runs": [
+            {
+              "text": "Ship the eval loop",
+              "bold": true
+            }
+          ],
+          "bullet": "number"
+        }
+      ]
+    },
+    {
+      "id": "s2.hero",
+      "type": "image",
+      "box": {
+        "x": 680,
+        "y": 180,
+        "w": 540,
+        "h": 420
+      },
+      "src": "assets/hero.png",
+      "fit": "cover",
+      "alt": "illustration"
+    }
+  ]
+}

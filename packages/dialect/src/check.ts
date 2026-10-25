@@ -1,0 +1,354 @@
+import Ajv2020 from "ajv/dist/2020";
+import type { ErrorObject } from "ajv";
+import schemaJson from "../schema/deck.schema.json";
+import type { Deck, Slide, Element, TextElement, ImageElement } from "./types.js";
+import { CANVAS } from "./types.js";
+import { deckLayouts, findLayout, slideLayout } from "./theme.js";
+import type { PatchOp } from "./patch.js";
+
+export type Level = "error" | "warning";
+
+export interface Diagnostic {
+  level: Level;
+  code: string;
+  target: string;
+  slide?: number;
+  message: string;
+  fixes: PatchOp[];
+}
+
+export interface SlideDoc {
+  file?: string;
+  doc: Slide;
+}
+
+export interface DeckBundle {
+  manifest: Deck;
+  slideDocs: SlideDoc[];
+}
+
+export interface CheckOptions {
+  assetExists?: (src: string) => boolean;
+  overlapThreshold?: number;
+}
+
+const SCHEMA_ID = "https://pptthing.dev/schema/v1/deck.schema.json";
+
+function ajvErrorsToDiagnostics(errors: ErrorObject[], slide: number | undefined): Diagnostic[] {
+  return errors.map((e) => ({
+    level: "error" as const,
+    code: "SCHEMA",
+    slide,
+    target: e.instancePath || "/",
+    message: `${e.message}${e.params && "allowedValue" in e.params ? ` (allowed: ${JSON.stringify(e.params.allowedValue)})` : ""}`,
+    fixes: [],
+  }));
+}
+
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+ajv.addSchema(schemaJson, SCHEMA_ID);
+const validateDeck = ajv.getSchema(SCHEMA_ID)!;
+const validateSlide = ajv.getSchema(`${SCHEMA_ID}#/$defs/slide`)!;
+
+/** Validate a document against a dialect subschema ("slide", "background", …) — human-readable errors. */
+export function subschemaErrors(ref: string, doc: unknown): string[] {
+  const v = ajv.getSchema(`${SCHEMA_ID}#/$defs/${ref}`);
+  if (!v) return [`unknown subschema: ${ref}`];
+  return v(doc) ? [] : (v.errors ?? []).map((e) => `${e.instancePath || "/"} ${e.message ?? ""}`.trim());
+}
+
+function schemaStage(bundle: DeckBundle): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  if (!validateDeck(bundle.manifest)) diags.push(...ajvErrorsToDiagnostics(validateDeck.errors ?? [], undefined));
+  bundle.slideDocs.forEach((sd, i) => {
+    if (!validateSlide(sd.doc)) diags.push(...ajvErrorsToDiagnostics(validateSlide.errors ?? [], i));
+  });
+  return diags;
+}
+
+function idStage(bundle: DeckBundle): Diagnostic[] {
+  const seen = new Map<string, { slide: number; el: number }>();
+  const diags: Diagnostic[] = [];
+  bundle.slideDocs.forEach((sd, i) => {
+    sd.doc.elements.forEach((el, j) => {
+      const prev = seen.get(el.id);
+      if (prev) {
+        diags.push({
+          level: "error",
+          code: "ID_DUP",
+          slide: i,
+          target: el.id,
+          message: `id '${el.id}' already used on slide ${prev.slide + 1}`,
+          fixes: [],
+        });
+      } else {
+        seen.set(el.id, { slide: i, el: j });
+      }
+    });
+  });
+  return diags;
+}
+
+function fixBox(elIndex: number, fixes: PatchOp[], patch: Partial<{ x: number; y: number; w: number; h: number }>) {
+  for (const [k, v] of Object.entries(patch)) fixes.push({ op: "replace", path: `/elements/${elIndex}/box/${k}`, value: v });
+}
+
+function geometryStage(bundle: DeckBundle, overlapThreshold: number): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  bundle.slideDocs.forEach((sd, i) => {
+    sd.doc.elements.forEach((el, j) => {
+      const { x, y, w, h } = el.box;
+      if (x < 0 || y < 0 || x + w > CANVAS.w || y + h > CANVAS.h) {
+        const fixes: PatchOp[] = [];
+        fixBox(j, fixes, {
+          x: Math.max(0, Math.min(x, CANVAS.w - 1)),
+          y: Math.max(0, Math.min(y, CANVAS.h - 1)),
+          w: Math.min(w, CANVAS.w - Math.max(0, x)),
+          h: Math.min(h, CANVAS.h - Math.max(0, y)),
+        });
+        diags.push({
+          level: "error",
+          code: "GEOM_OFF_CANVAS",
+          slide: i,
+          target: el.id,
+          message: `box ${JSON.stringify(el.box)} exceeds canvas ${CANVAS.w}x${CANVAS.h}`,
+          fixes,
+        });
+      }
+      if (el.type === "text" && !el.slot && el.paragraphs.every((p) => p.runs.every((r) => r.text.trim() === ""))) {
+        diags.push({
+          level: "error",
+          code: "TEXT_EMPTY",
+          slide: i,
+          target: el.id,
+          message: "element has only whitespace text",
+          fixes: [{ op: "replace", path: `/elements/${j}/paragraphs/0/runs/0/text`, value: "Text" }],
+        });
+      }
+    });
+
+    for (let a = 0; a < sd.doc.elements.length; a++) {
+      for (let b = a + 1; b < sd.doc.elements.length; b++) {
+        const ea = sd.doc.elements[a]!;
+        const eb = sd.doc.elements[b]!;
+        const A = ea.box;
+        const B = eb.box;
+        const ix = Math.max(0, Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x));
+        const iy = Math.max(0, Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y));
+        const inter = ix * iy;
+        const smaller = Math.min(A.w * A.h, B.w * B.h);
+        if (inter > overlapThreshold * smaller) {
+          diags.push({
+            level: "warning",
+            code: "GEOM_OVERLAP",
+            slide: i,
+            target: `${ea.id}~${eb.id}`,
+            message: `elements overlap by ${Math.round((inter / smaller) * 100)}% of the smaller box`,
+            fixes: [],
+          });
+        }
+      }
+    }
+  });
+  return diags;
+}
+
+function assetsStage(bundle: DeckBundle, assetExists: (src: string) => boolean): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  const check = (slide: number, el: Element | null, src: string) => {
+    if (src.startsWith("data:")) return;
+    if (!assetExists(src)) {
+      diags.push({
+        level: "error",
+        code: "IMAGE_UNREADABLE",
+        slide,
+        target: el ? el.id : "bg",
+        message: `asset not found: ${src}`,
+        fixes: [],
+      });
+    }
+  };
+  bundle.slideDocs.forEach((sd, i) => {
+    if (sd.doc.bg?.image) check(i, null, sd.doc.bg.image);
+    sd.doc.elements.forEach((el) => {
+      if (el.type === "image") check(i, el, el.src);
+    });
+  });
+  return diags;
+}
+
+function chartStage(bundle: DeckBundle): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  bundle.slideDocs.forEach((sd, i) => {
+    sd.doc.elements.forEach((el) => {
+      if (el.type !== "chart") return;
+      const c = el.chart;
+      if (c.categories.length === 0 || c.series.length === 0) {
+        diags.push({
+          level: "error",
+          code: "CHART_EMPTY",
+          slide: i,
+          target: el.id,
+          message: "chart needs at least one category and one series",
+          fixes: [],
+        });
+        return;
+      }
+      for (const s of c.series) {
+        if (s.values.length !== c.categories.length) {
+          diags.push({
+            level: "error",
+            code: "CHART_DATA_MISMATCH",
+            slide: i,
+            target: el.id,
+            message: `series '${s.name}' has ${s.values.length} value(s) for ${c.categories.length} categories`,
+            fixes: [],
+          });
+        }
+      }
+      if ((c.kind === "pie" || c.kind === "doughnut") && c.series.length > 1) {
+        diags.push({
+          level: "warning",
+          code: "CHART_MULTI_SERIES",
+          slide: i,
+          target: el.id,
+          message: `${c.kind} charts render only the first series`,
+          fixes: [],
+        });
+      }
+    });
+  });
+  return diags;
+}
+
+function shapeStage(bundle: DeckBundle): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  bundle.slideDocs.forEach((sd, i) => {
+    sd.doc.elements.forEach((el) => {
+      if (el.type !== "shape") return;
+      if ((el.shape === "polyline" || el.shape === "scribble") && (!el.points || el.points.length < 2)) {
+        diags.push({
+          level: "error",
+          code: "SHAPE_POINTS",
+          slide: i,
+          target: el.id,
+          message: `${el.shape} needs at least two points`,
+          fixes: [],
+        });
+      }
+    });
+  });
+  return diags;
+}
+
+function layoutStage(bundle: DeckBundle): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  const layouts = deckLayouts(bundle.manifest);
+  const layoutIds = new Set<string>();
+
+  for (const layout of layouts) {
+    if (layoutIds.has(layout.id)) {
+      diags.push({
+        level: "error",
+        code: "LAYOUT_DUP",
+        target: layout.id,
+        message: `layout id '${layout.id}' is used more than once`,
+        fixes: [],
+      });
+    }
+    layoutIds.add(layout.id);
+
+    const slotIds = new Set<string>();
+    for (const slot of layout.slots) {
+      if (slotIds.has(slot.id)) {
+        diags.push({
+          level: "error",
+          code: "SLOT_DUP",
+          target: `${layout.id}/${slot.id}`,
+          message: `slot id '${slot.id}' is used more than once in layout '${layout.id}'`,
+          fixes: [],
+        });
+      }
+      slotIds.add(slot.id);
+      const { x, y, w, h } = slot.box;
+      if (x < 0 || y < 0 || x + w > CANVAS.w || y + h > CANVAS.h) {
+        diags.push({
+          level: "error",
+          code: "LAYOUT_OFF_CANVAS",
+          target: `${layout.id}/${slot.id}`,
+          message: `slot box ${JSON.stringify(slot.box)} exceeds canvas ${CANVAS.w}x${CANVAS.h}`,
+          fixes: [],
+        });
+      }
+    }
+  }
+
+  bundle.slideDocs.forEach((sd, i) => {
+    const slide = sd.doc;
+    if (slide.layout && !findLayout(bundle.manifest, slide.layout)) {
+      diags.push({
+        level: "error",
+        code: "LAYOUT_UNKNOWN",
+        slide: i,
+        target: slide.id,
+        message: `layout '${slide.layout}' does not exist`,
+        fixes: [],
+      });
+      return;
+    }
+    const layout = slideLayout(bundle.manifest, slide);
+    const used = new Map<string, string>();
+    for (const el of slide.elements) {
+      if (el.type === "shape" || !el.slot) continue;
+      if (!layout?.slots.some((s) => s.id === el.slot)) {
+        diags.push({
+          level: "error",
+          code: "SLOT_UNKNOWN",
+          slide: i,
+          target: el.id,
+          message: `slot '${el.slot}' does not exist in layout '${layout?.id ?? "?"}'`,
+          fixes: [],
+        });
+        continue;
+      }
+      const prev = used.get(el.slot);
+      if (prev) {
+        diags.push({
+          level: "error",
+          code: "SLOT_DUP",
+          slide: i,
+          target: el.id,
+          message: `slot '${el.slot}' is already filled by '${prev}'`,
+          fixes: [],
+        });
+      } else {
+        used.set(el.slot, el.id);
+      }
+    }
+  });
+
+  return diags;
+}
+
+export function checkDeck(bundle: DeckBundle, opts: CheckOptions = {}): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  diags.push(...schemaStage(bundle));
+  diags.push(...idStage(bundle));
+  diags.push(...layoutStage(bundle));
+  diags.push(...geometryStage(bundle, opts.overlapThreshold ?? 0.25));
+  diags.push(...chartStage(bundle));
+  diags.push(...shapeStage(bundle));
+  if (opts.assetExists) diags.push(...assetsStage(bundle, opts.assetExists));
+  const order = { error: 0, warning: 1 } as const;
+  return diags.sort((a, b) => order[a.level] - order[b.level]);
+}
+
+export function isText(el: Element): el is TextElement {
+  return el.type === "text";
+}
+
+export function isImage(el: Element): el is ImageElement {
+  return el.type === "image";
+}
+
+export type { Deck, Slide, Element };

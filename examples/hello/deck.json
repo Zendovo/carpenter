@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "title": "Q3 Strategy",
+  "author": "hima",
+  "defaultBackground": {
+    "color": "#FFFFFF"
+  },
+  "slides": [
+    "slides/s1.json",
+    "slides/s2.json",
+    "slides/s3.json",
+    "slides/s4.json"
+  ]
+}

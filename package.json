@@ -1,0 +1,27 @@
+{
+  "name": "pptthing",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n srv,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "tsx watch apps/server/src/index.ts",
+    "dev:web": "npm run dev -w apps/web",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p apps/server && tsc --noEmit -p apps/web",
+    "check": "tsx packages/cli/src/index.ts check examples/hello",
+    "fix": "tsx packages/cli/src/index.ts fix examples/hello",
+    "render": "tsx packages/cli/src/index.ts render examples/hello",
+    "export": "tsx packages/cli/src/index.ts export examples/hello",
+    "test": "tsx --test packages/dialect/test/*.test.ts packages/fonts/test/*.test.ts packages/writer/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.tsx"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.1.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

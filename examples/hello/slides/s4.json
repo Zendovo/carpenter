@@ -1,0 +1,39 @@
+{
+  "id": "s4",
+  "elements": [
+    {
+      "id": "s4.title",
+      "type": "text",
+      "role": "title",
+      "box": { "x": 60, "y": 48, "w": 1160, "h": 80 },
+      "paragraphs": [
+        {
+          "runs": [
+            {
+              "text": "Where the time goes",
+              "bold": true,
+              "size": 44,
+              "color": "#0F172A"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s4.chart",
+      "type": "chart",
+      "role": "chart",
+      "box": { "x": 80, "y": 160, "w": 1120, "h": 480 },
+      "chart": {
+        "kind": "column",
+        "title": "Hours saved per quarter",
+        "categories": ["Q1", "Q2", "Q3", "Q4"],
+        "series": [
+          { "name": "Hours saved", "values": [12, 19, 24, 31] },
+          { "name": "Meetings avoided", "values": [4, 7, 9, 12] }
+        ],
+        "legend": true
+      }
+    }
+  ]
+}
