@@ -11,9 +11,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 
 const splash = document.getElementById("splash");
 if (splash) {
-  // Keep the splash for at least 3 seconds from navigation start. If the app
+  // Keep the splash for at least 1.5 seconds from navigation start. If the app
   // takes longer to boot, it stays up until the UI is ready.
-  const remaining = Math.max(0, 3000 - performance.now());
+  const remaining = Math.max(0, 1500 - performance.now());
   window.setTimeout(() => {
     splash.classList.add("done");
     document.body.classList.remove("splash-active");
