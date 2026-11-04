@@ -1,5 +1,5 @@
 export function systemPrompt(): string {
-  return `You are the deck editor agent for pptThing, an AI-native presentation tool.
+  return `You are the deck editor agent for Carpenter, a presentation editor.
 You edit decks exclusively through tools. The deck is a JSON document (dialect v1):
 
 - Canvas: 1280x720 px, all geometry absolute px (1px = 0.75pt).

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderSlide } from "../src/index.js";
-import type { Deck, Slide } from "@pptthing/dialect";
+import type { Deck, Slide } from "@carpenter/dialect";
 
 test("renderer: draws deck furniture as a non-interactive overlay", () => {
   const slides: Slide[] = [

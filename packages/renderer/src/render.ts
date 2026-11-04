@@ -7,7 +7,7 @@ import type {
   Background,
   SlotStyle,
   Theme,
-} from "@pptthing/dialect";
+} from "@carpenter/dialect";
 import {
   CANVAS,
   deckTheme,
@@ -18,8 +18,8 @@ import {
   resolveColor,
   slideLayout,
   type TextElement,
-} from "@pptthing/dialect";
-import { fontFamilyCss } from "@pptthing/fonts";
+} from "@carpenter/dialect";
+import { fontFamilyCss } from "@carpenter/fonts";
 import { chartTheme, renderChart } from "./chart.js";
 import { renderShape } from "./shape.js";
 
@@ -180,7 +180,7 @@ export function renderPage(bundle: DeckBundle, clientSrc = "client.js"): string 
   const stages = bundle.slideDocs
     .map((sd, i) => renderSlide(sd.doc, i, { deck: bundle.manifest }))
     .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bundle.manifest.title ?? "deck")} — pptThing preview</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bundle.manifest.title ?? "deck")} — Carpenter preview</title>
 <style>${stageCss}
   body{margin:0;background:#1a1d23;font-family:var(--font-minor);display:flex;gap:24px;padding:24px}
   #stages{display:flex;flex-direction:column;gap:24px}

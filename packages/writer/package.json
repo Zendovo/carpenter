@@ -1,10 +1,10 @@
 {
-  "name": "@pptthing/writer",
+  "name": "@carpenter/writer",
   "version": "0.1.0",
   "type": "module",
   "main": "./src/index.ts",
   "dependencies": {
-    "@pptthing/dialect": "*",
+    "@carpenter/dialect": "*",
     "fflate": "^0.8.2"
   }
 }

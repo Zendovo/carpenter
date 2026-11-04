@@ -9,7 +9,7 @@ import {
   layoutPlaceholderElements,
   type DeckBundle,
   type Slide,
-} from "@pptthing/dialect";
+} from "@carpenter/dialect";
 
 const PNG_1X1 = new Uint8Array(
   Buffer.from(

@@ -33,7 +33,7 @@ export interface CheckOptions {
   overlapThreshold?: number;
 }
 
-const SCHEMA_ID = "https://pptthing.dev/schema/v1/deck.schema.json";
+const SCHEMA_ID = "https://carpenter.dev/schema/v1/deck.schema.json";
 
 function ajvErrorsToDiagnostics(errors: ErrorObject[], slide: number | undefined): Diagnostic[] {
   return errors.map((e) => ({

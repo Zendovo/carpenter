@@ -1,7 +1,7 @@
 /** Cross-pane UI intents. Components stay decoupled; App wires the panes. */
 
-export const FOCUS_AGENT = "pptthing:focus-agent";
-export const FOCUS_CHECKS = "pptthing:focus-checks";
+export const FOCUS_AGENT = "carpenter:focus-agent";
+export const FOCUS_CHECKS = "carpenter:focus-checks";
 
 /** Focus the copilot composer, optionally prefilling a prompt. */
 export function focusAgent(text?: string): void {

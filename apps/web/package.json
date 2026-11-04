@@ -1,5 +1,5 @@
 {
-  "name": "@pptthing/web",
+  "name": "@carpenter/web",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -7,9 +7,9 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@pptthing/dialect": "*",
-    "@pptthing/fonts": "*",
-    "@pptthing/renderer": "*",
+    "@carpenter/dialect": "*",
+    "@carpenter/fonts": "*",
+    "@carpenter/renderer": "*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.2"

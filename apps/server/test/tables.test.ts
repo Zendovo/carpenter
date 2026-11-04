@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { StructuredTextItem } from "unpdf";
 
-process.env.PPTTHING_HOME = mkdtempSync(join(tmpdir(), "pptthing-tables-"));
+process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-tables-"));
 
 const store = await import("../src/state/store.js");
 const { extractTables } = await import("../src/documents/tables.js");

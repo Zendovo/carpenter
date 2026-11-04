@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { THEME_PRESETS } from "@pptthing/dialect";
-import { FONT_OPTIONS, fontOption } from "@pptthing/fonts";
-import { applyFonts, applyTheme, downloadDeck, importDeck, importPptx, redoDeck, undoDeck } from "../actions.js";
+import { THEME_PRESETS } from "@carpenter/dialect";
+import { FONT_OPTIONS, fontOption } from "@carpenter/fonts";
+import { applyFonts, applyTheme, downloadDeck, importDeck, importPptx, redoDeck, renameProject, undoDeck } from "../actions.js";
 import { useStore } from "../state/store.js";
 import FurnitureDialog from "./FurnitureDialog.js";
 
@@ -27,6 +27,14 @@ export default function TopBar() {
   const [themeOpen, setThemeOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [furnitureOpen, setFurnitureOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(title);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const skipTitleBlur = useRef(false);
+
+  useEffect(() => {
+    if (!editingTitle) setTitleDraft(title);
+  }, [title, editingTitle]);
 
   useEffect(() => {
     const el = dirInput.current;
@@ -44,16 +52,67 @@ export default function TopBar() {
     }
   }
 
+  function startRename(): void {
+    setTitleDraft(title);
+    setEditingTitle(true);
+    requestAnimationFrame(() => {
+      titleInput.current?.focus();
+      titleInput.current?.select();
+    });
+  }
+
+  async function commitTitle(): Promise<void> {
+    if (!editingTitle) return;
+    skipTitleBlur.current = true;
+    setEditingTitle(false);
+    const next = titleDraft.trim().replace(/\s+/g, " ");
+    if (next && next !== title) await renameProject(next);
+    skipTitleBlur.current = false;
+  }
+
+  function cancelTitle(): void {
+    skipTitleBlur.current = true;
+    setTitleDraft(title);
+    setEditingTitle(false);
+  }
+
   return (
     <header className="topbar">
       <div className="topcluster left">
         <div className="logomark">
-          <span className="material-symbols-outlined">auto_awesome</span>
+          <span className="material-symbols-outlined">handyman</span>
         </div>
         <div className="deckmeta">
-          <span className="decktitle" title={title}>
-            {title}
-          </span>
+          {editingTitle ? (
+            <input
+              ref={titleInput}
+              className="decktitle decktitleinput"
+              value={titleDraft}
+              maxLength={200}
+              aria-label="Deck name"
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => {
+                if (skipTitleBlur.current) {
+                  skipTitleBlur.current = false;
+                  return;
+                }
+                void commitTitle();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void commitTitle();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  cancelTitle();
+                }
+              }}
+            />
+          ) : (
+            <button type="button" className="decktitle decktitlebtn" title="Rename deck" onClick={startRename}>
+              {title}
+            </button>
+          )}
           <span className={`savepill ${chatBusy ? "working" : ""}`}>
             <span className="dot" />
             {chatBusy ? "Working" : "Saved"}
@@ -169,8 +228,8 @@ export default function TopBar() {
           <span className="material-symbols-outlined">download</span>
           Export
         </button>
-        <div className="avatar" title="pptThing">
-          P
+        <div className="avatar" title="Carpenter">
+          C
         </div>
         {themeOpen ? (
           <>

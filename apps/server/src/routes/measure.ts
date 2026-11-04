@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import type { Diagnostic, MeasureRequest } from "@pptthing/dialect";
+import type { Diagnostic, MeasureRequest } from "@carpenter/dialect";
 import { getProject } from "../state/store.js";
 import { runSession } from "./chat.js";
 

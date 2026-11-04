@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import esbuild from "esbuild";
-import { renderSlide, stageCss } from "@pptthing/renderer";
-import { fontCssForFile } from "@pptthing/fonts/server";
-import type { DeckBundle, Diagnostic } from "@pptthing/dialect";
+import { renderSlide, stageCss } from "@carpenter/renderer";
+import { fontCssForFile } from "@carpenter/fonts/server";
+import type { DeckBundle, Diagnostic } from "@carpenter/dialect";
 
 const CHROME_CANDIDATES = [
-  process.env.PPTTHING_CHROME,
+  process.env.CARPENTER_CHROME ?? process.env.PPTTHING_CHROME,
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome",
@@ -153,11 +153,11 @@ export async function measureDeckHeadless(
   if (!chrome) {
     return {
       diagnostics: [],
-      skipped: "headless Chrome not found (set PPTTHING_CHROME) — stage 3 skipped",
+      skipped: "headless Chrome not found (set CARPENTER_CHROME) — stage 3 skipped",
     };
   }
 
-  const tmp = mkdtempSync(join(tmpdir(), "pptthing-measure-"));
+  const tmp = mkdtempSync(join(tmpdir(), "carpenter-measure-"));
   let child: ChildProcess | null = null;
   let cdp: Cdp | null = null;
 

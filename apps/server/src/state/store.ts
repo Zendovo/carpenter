@@ -4,7 +4,7 @@ import {
   DEFAULT_LAYOUTS, DEFAULT_LAYOUT_ID, DEFAULT_THEME, deckLayouts, findLayout,
   layoutPlaceholderElements,
   type Deck, type DeckBundle, type DeckFurniture, type Diagnostic, type Layout, type PatchOp, type Slide, type SlideDoc, type Theme,
-} from "@pptthing/dialect";
+} from "@carpenter/dialect";
 import type { ProviderMessage } from "../agent/provider.js";
 import { defaultAgentModel } from "../agent/provider.js";
 import type { ProjectDocument } from "../documents/types.js";
@@ -388,6 +388,34 @@ export function trySetTheme(p: ProjectState, theme: unknown): { ok: boolean; dia
     actor: "user",
     scope: "deck",
     ops: [{ op: "add", path: "/theme", value: theme }],
+  });
+}
+
+export function tryRenameDeck(
+  p: ProjectState,
+  title: string,
+  actor: "user" | "agent" = "user",
+): { ok: boolean; diags: Diagnostic[] } {
+  const clean = title.trim().replace(/\s+/g, " ");
+  if (!clean || clean.length > 200) {
+    return {
+      ok: false,
+      diags: [{
+        level: "error",
+        code: "BAD_TITLE",
+        target: "/title",
+        message: "deck title must be 1–200 characters",
+        fixes: [],
+      }],
+    };
+  }
+  if (clean === p.manifest.title) return { ok: true, diags: [] };
+  const candidate = structuredClone(p.manifest);
+  candidate.title = clean;
+  return commit(p, candidate, {
+    actor,
+    scope: "deck",
+    ops: [{ op: p.manifest.title ? "replace" : "add", path: "/title", value: clean }],
   });
 }
 

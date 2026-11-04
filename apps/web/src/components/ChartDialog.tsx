@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ChartKind, ChartSpec } from "@pptthing/dialect";
+import type { ChartKind, ChartSpec } from "@carpenter/dialect";
 
 const KINDS: { value: ChartKind; label: string }[] = [
   { value: "column", label: "Column" },

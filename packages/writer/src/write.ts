@@ -18,7 +18,7 @@ import {
   type ImageElement,
   type Theme,
   type Transition,
-} from "@pptthing/dialect";
+} from "@carpenter/dialect";
 import { zipSync, type Zippable } from "fflate";
 import { emu, cpt, esc, hex, imageSize, rel, relsXml, RT, NS } from "./xml.js";
 import { chartRels, chartWorkbook, chartXml, graphicFrameXml } from "./chart.js";
@@ -181,8 +181,8 @@ function coreXml(title: string | undefined, author: string | undefined): string 
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   return `${XML}<cp:coreProperties xmlns:cp="${NS.c}" xmlns:dc="http://purl.org/dc/elements/1.1/" ` +
     `xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
-    `<dc:title>${esc(title ?? "")}</dc:title><dc:creator>${esc(author ?? "pptThing")}</dc:creator>` +
-    `<cp:lastModifiedBy>${esc(author ?? "pptThing")}</cp:lastModifiedBy>` +
+    `<dc:title>${esc(title ?? "")}</dc:title><dc:creator>${esc(author ?? "Carpenter")}</dc:creator>` +
+    `<cp:lastModifiedBy>${esc(author ?? "Carpenter")}</cp:lastModifiedBy>` +
     `<dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created>` +
     `<dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
 }
@@ -326,7 +326,7 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
   set("ppt/slideMasters/_rels/slideMaster1.xml.rels", slideMasterRels(layouts.length));
   set("ppt/notesMasters/notesMaster1.xml", notesMaster1Xml);
   set("ppt/notesMasters/_rels/notesMaster1.xml.rels", notesMaster1Rels);
-  set("ppt/theme/theme1.xml", themeXml(theme, theme.name ?? "pptThing"));
+  set("ppt/theme/theme1.xml", themeXml(theme, theme.name ?? "Carpenter"));
   set("ppt/theme/theme2.xml", themeXml(DEFAULT_THEME, "Notes"));
 
   for (const m of mediaParts) parts[m.path] = m.asset.bytes;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ShapeKind } from "@pptthing/dialect";
+import type { ShapeKind } from "@carpenter/dialect";
 import { addShape } from "../actions.js";
 import { useStore } from "../state/store.js";
 

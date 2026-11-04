@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.PPTTHING_HOME = mkdtempSync(join(tmpdir(), "pptthing-svg-"));
+process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-svg-"));
 
 const store = await import("../src/state/store.js");
 const { assetRoutes } = await import("../src/routes/assets.js");

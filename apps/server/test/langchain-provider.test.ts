@@ -232,12 +232,12 @@ test("provider factory: selects the LangChain adapter for every protocol", () =>
     key: process.env.OPENCODE_API_KEY,
     agentKey: process.env.AGENT_API_KEY,
     model: process.env.AGENT_MODEL,
-    home: process.env.PPTTHING_HOME,
+    home: process.env.CARPENTER_HOME,
   };
   process.env.AGENT_PROVIDER = "opencode";
   process.env.OPENCODE_API_KEY = "test-key";
   process.env.AGENT_MODEL = "muse-spark-1.3-contributor";
-  process.env.PPTTHING_HOME = "/tmp/pptthing-langchain-provider-test";
+  process.env.CARPENTER_HOME = "/tmp/carpenter-langchain-provider-test";
 
   try {
     const provider = getProvider("session-1", "muse-spark-1.3-contributor");
@@ -254,7 +254,7 @@ test("provider factory: selects the LangChain adapter for every protocol", () =>
       OPENCODE_API_KEY: previous.key,
       AGENT_API_KEY: previous.agentKey,
       AGENT_MODEL: previous.model,
-      PPTTHING_HOME: previous.home,
+      CARPENTER_HOME: previous.home,
     })) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

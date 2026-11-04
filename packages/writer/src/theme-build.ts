@@ -1,5 +1,5 @@
-import type { Layout, LayoutSlot, SlotStyle, Theme } from "@pptthing/dialect";
-import { isThemeColor } from "@pptthing/dialect";
+import type { Layout, LayoutSlot, SlotStyle, Theme } from "@carpenter/dialect";
+import { isThemeColor } from "@carpenter/dialect";
 import { cpt, emu, esc, hex, NS } from "./xml.js";
 
 const XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
@@ -30,7 +30,7 @@ function fontXml(font: string | undefined): string {
   return `<a:latin typeface="${esc(typeface)}"/>`;
 }
 
-export function themeXml(theme: Theme, name = "pptThing"): string {
+export function themeXml(theme: Theme, name = "Carpenter"): string {
   const color = (key: keyof Theme["colors"]) =>
     `<a:${key}><a:srgbClr val="${hex(theme.colors[key])}"/></a:${key}>`;
   const keys: (keyof Theme["colors"])[] = [

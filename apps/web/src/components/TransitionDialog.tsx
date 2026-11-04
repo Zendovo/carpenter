@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Transition, TransitionType } from "@pptthing/dialect";
+import type { Transition, TransitionType } from "@carpenter/dialect";
 import { setTransition } from "../actions.js";
 import { useStore } from "../state/store.js";
 

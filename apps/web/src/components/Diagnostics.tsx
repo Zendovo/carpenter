@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Diagnostic } from "@pptthing/dialect";
+import type { Diagnostic } from "@carpenter/dialect";
 import { applyFixes } from "../actions.js";
 import { useStore } from "../state/store.js";
 import { FOCUS_CHECKS } from "../ui.js";

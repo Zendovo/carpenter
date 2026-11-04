@@ -4,21 +4,21 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Isolate the disk store before importing modules that read PPTTHING_HOME.
-process.env.PPTTHING_HOME = mkdtempSync(join(tmpdir(), "pptthing-store-test-"));
+// Isolate the disk store before importing modules that read CARPENTER_HOME.
+process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-store-test-"));
 
 const store = await import("../src/state/store.js");
 const persist = await import("../src/state/persist.js");
 const tools = await import("../src/agent/tools.js");
 
-import type { Slide } from "@pptthing/dialect";
-import { THEME_PRESETS } from "@pptthing/dialect";
+import type { Slide } from "@carpenter/dialect";
+import { THEME_PRESETS } from "@carpenter/dialect";
 
 const slidesOf = (p: { manifest: { slides: unknown } }) => p.manifest.slides as Slide[];
 
 test("createProject: seeds a deck and persists it to disk", () => {
   const p = store.createProject("Persisted");
-  const file = join(process.env.PPTTHING_HOME!, "projects", p.id, "deck.json");
+  const file = join(process.env.CARPENTER_HOME!, "projects", p.id, "deck.json");
   assert.ok(existsSync(file));
   assert.equal(slidesOf(p).length, 1);
   assert.equal(p.undoStack.length, 0);
@@ -105,7 +105,7 @@ test("assets: imported decks persist their bytes and reload", () => {
   const assets = new Map([["assets/hero.png", { bytes: png, mime: "image/png", w: 1, h: 1 }]]);
   const p = store.adoptProject(manifest, assets);
 
-  assert.ok(existsSync(join(process.env.PPTTHING_HOME!, "projects", p.id, "assets", "hero.png")));
+  assert.ok(existsSync(join(process.env.CARPENTER_HOME!, "projects", p.id, "assets", "hero.png")));
   const loaded = persist.loadProject(p.id);
   assert.ok(loaded);
   assert.equal(loaded!.assets.size, 1);

@@ -1,6 +1,5 @@
 /* ============================================================
-   pptThing — Obsidian Studio theme
-   Derived from the Stitch "Final MVP" screen (Agentic Slide Deck Studio)
+   Carpenter — dark editor theme
    ============================================================ */
 
 :root {
@@ -172,6 +171,30 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.decktitlebtn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: text;
+}
+.decktitlebtn:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--outline);
+  text-underline-offset: 3px;
+}
+.decktitleinput {
+  width: min(280px, 38vw);
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--outline);
+  background: var(--surface-lowest);
+  color: var(--on-surface);
+  font: inherit;
+  outline: none;
 }
 .savepill {
   display: inline-flex;
@@ -497,8 +520,10 @@ button {
   transform: translateX(-50%);
   z-index: 30;
   display: flex;
-  align-items: center;
-  gap: 2px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: min(680px, calc(100% - 32px));
   padding: 6px;
   border-radius: var(--radius-xl);
   background: rgba(18, 19, 24, 0.95);
@@ -507,7 +532,22 @@ button {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   max-width: calc(100% - 32px);
+}
+.toolrow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
   overflow-x: auto;
+}
+.toolrowbottom {
+  min-height: 32px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(38, 40, 50, 0.9);
+  overflow: hidden;
+}
+.toolspacer {
+  flex: 1;
 }
 
 .toolbtn {

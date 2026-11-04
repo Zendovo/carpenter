@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { imageSize } from "@pptthing/writer";
+import { imageSize } from "@carpenter/writer";
 import { getProject } from "../state/store.js";
 import { MIME_EXT, saveAsset } from "../state/persist.js";
 import { rasterizeSvg } from "../assets/svg.js";

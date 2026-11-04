@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
-import type { AgentEvent, ChatRequest, Slide } from "@pptthing/dialect";
+import type { AgentEvent, ChatRequest, Slide } from "@carpenter/dialect";
 import { getProvider } from "../agent/provider.js";
 import { runAgent } from "../agent/loop.js";
 import { getProject, resolveSlide, type ProjectState } from "../state/store.js";

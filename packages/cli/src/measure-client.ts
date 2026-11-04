@@ -1,6 +1,6 @@
-import { effectiveBackground } from "@pptthing/dialect";
-import { measureStage } from "@pptthing/renderer";
-import type { DeckBundle, Diagnostic } from "@pptthing/dialect";
+import { effectiveBackground } from "@carpenter/dialect";
+import { measureStage } from "@carpenter/renderer";
+import type { DeckBundle, Diagnostic } from "@carpenter/dialect";
 
 declare const window: Window & {
   __BUNDLE__: string;

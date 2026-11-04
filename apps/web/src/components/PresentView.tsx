@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { renderSlide, stageCss } from "@pptthing/renderer";
+import { renderSlide, stageCss } from "@carpenter/renderer";
 import { assetUrl } from "../api.js";
 import { useStore } from "../state/store.js";
 

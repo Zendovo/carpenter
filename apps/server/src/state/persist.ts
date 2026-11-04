@@ -7,10 +7,10 @@ import {
   writeFileSync,
   statSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import { imageSize } from "@pptthing/writer";
-import type { Deck, Slide } from "@pptthing/dialect";
+import { carpenterHome } from "./home.js";
+import { imageSize } from "@carpenter/writer";
+import type { Deck, Slide } from "@carpenter/dialect";
 import type { ProjectDocument } from "../documents/types.js";
 import type { ProjectAsset, ProjectState } from "./store.js";
 
@@ -28,9 +28,9 @@ export const EXT_MIME: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
-/** `PPTTHING_HOME` keeps tests (and alternate profiles) away from the real store. */
+/** `CARPENTER_HOME` keeps tests (and alternate profiles) away from the real store. */
 export function projectsRoot(): string {
-  return join(process.env.PPTTHING_HOME ?? join(homedir(), ".pptthing"), "projects");
+  return join(carpenterHome(), "projects");
 }
 
 export function projectDir(id: string): string {

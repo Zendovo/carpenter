@@ -1,12 +1,12 @@
 {
-  "name": "@pptthing/cli",
+  "name": "@carpenter/cli",
   "version": "0.1.0",
   "type": "module",
   "dependencies": {
-    "@pptthing/dialect": "*",
-    "@pptthing/fonts": "*",
-    "@pptthing/renderer": "*",
-    "@pptthing/writer": "*",
+    "@carpenter/dialect": "*",
+    "@carpenter/fonts": "*",
+    "@carpenter/renderer": "*",
+    "@carpenter/writer": "*",
     "esbuild": "^0.25.0"
   }
 }

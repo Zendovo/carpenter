@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.PPTTHING_HOME = mkdtempSync(join(tmpdir(), "pptthing-chat-"));
+process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-chat-"));
 const store = await import("../src/state/store.js");
 const { contextBlock, chatRoutes } = await import("../src/routes/chat.js");
 

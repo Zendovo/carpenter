@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { PatchOp, Slide } from "@pptthing/dialect";
+import type { PatchOp, Slide } from "@carpenter/dialect";
 import {
   getProject,
   newSlide,

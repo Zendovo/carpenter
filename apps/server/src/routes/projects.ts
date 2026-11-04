@@ -1,18 +1,19 @@
 import { Hono } from "hono";
-import { checkDeck, type Deck, type DeckFurniture, type Slide } from "@pptthing/dialect";
+import { checkDeck, type Deck, type DeckFurniture, type Slide } from "@carpenter/dialect";
 import {
   adoptProject,
   createProject,
   getProject,
   listProjects,
   projectPayload,
+  tryRenameDeck,
   trySetFurniture,
   trySetTheme,
   type ProjectAsset,
 } from "../state/store.js";
 import { EXT_MIME, MIME_EXT } from "../state/persist.js";
 import { saveProject } from "../state/persist.js";
-import { imageSize } from "@pptthing/writer";
+import { imageSize } from "@carpenter/writer";
 import { importPptx } from "../import/pptx.js";
 import { getModelCatalog, invalidateModelCatalog } from "../agent/provider.js";
 import { publicModelSettings, saveModelSettings } from "../state/model-settings.js";
@@ -33,6 +34,20 @@ projectRoutes.get("/projects/:id", (c) => {
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
   return c.json(projectPayload(p));
+});
+
+/** Rename the deck/project. */
+projectRoutes.patch("/projects/:id", async (c) => {
+  const p = getProject(c.req.param("id"));
+  if (!p) return c.json({ error: "project not found" }, 404);
+  if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
+  const body = await c.req.json<{ title?: unknown }>().catch(() => ({} as { title?: unknown }));
+  if (typeof body.title !== "string") return c.json({ error: "title must be a string" }, 400);
+  const r = tryRenameDeck(p, body.title, "user");
+  return c.json(
+    { applied: r.ok, title: p.manifest.title, diagnostics: r.diags },
+    r.ok ? 200 : 422,
+  );
 });
 
 /** Model catalog for the picker: curated recommendations + live provider models. */

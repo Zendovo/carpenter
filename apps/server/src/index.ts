@@ -44,5 +44,5 @@ app.route("/api", api);
 
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`pptThing server on http://localhost:${info.port}`);
+  console.log(`Carpenter server on http://localhost:${info.port}`);
 });

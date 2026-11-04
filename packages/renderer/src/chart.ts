@@ -11,7 +11,7 @@ import {
   type ChartElement,
   type ChartSpec,
   type Theme,
-} from "@pptthing/dialect";
+} from "@carpenter/dialect";
 
 export interface ChartTheme {
   fg: string;

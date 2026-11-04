@@ -1,4 +1,4 @@
-import type { AgentEvent } from "@pptthing/dialect";
+import type { AgentEvent } from "@carpenter/dialect";
 import { systemPrompt } from "./prompt.js";
 import { executeTool, toolSpecs } from "./tools.js";
 import type { AgentProvider, ProviderImage, ProviderMessage, ToolCall } from "./provider.js";

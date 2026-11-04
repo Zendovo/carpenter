@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { imageSize } from "@pptthing/writer";
+import { imageSize } from "@carpenter/writer";
 
 const MAX_SVG_BYTES = 4 * 1024 * 1024;
 const MAX_RASTER_DIM = 2048;

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.PPTTHING_HOME = mkdtempSync(join(tmpdir(), "pptthing-pdf-"));
+process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-pdf-"));
 
 const store = await import("../src/state/store.js");
 const { parsePdf, withDocumentId } = await import("../src/documents/pdf.js");

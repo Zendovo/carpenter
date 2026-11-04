@@ -3,12 +3,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { renderSlide, stageCss } from "@pptthing/renderer";
-import { fontCssForFile } from "@pptthing/fonts/server";
-import type { Deck, Slide } from "@pptthing/dialect";
+import { renderSlide, stageCss } from "@carpenter/renderer";
+import { fontCssForFile } from "@carpenter/fonts/server";
+import type { Deck, Slide } from "@carpenter/dialect";
 
 const CHROME_CANDIDATES = [
-  process.env.PPTTHING_CHROME,
+  process.env.CARPENTER_CHROME ?? process.env.PPTTHING_CHROME,
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome",
@@ -254,8 +254,8 @@ async function renderHtmlToPng(
   height: number,
 ): Promise<Uint8Array> {
   const chrome = findChrome();
-  if (!chrome) throw new Error("headless Chrome not found (set PPTTHING_CHROME)");
-  const tmp = mkdtempSync(join(tmpdir(), "pptthing-visual-"));
+  if (!chrome) throw new Error("headless Chrome not found (set CARPENTER_CHROME)");
+  const tmp = mkdtempSync(join(tmpdir(), "carpenter-visual-"));
   let child: ChildProcess | null = null;
   let cdp: Cdp | null = null;
   const htmlPath = join(tmp, "visual.html");

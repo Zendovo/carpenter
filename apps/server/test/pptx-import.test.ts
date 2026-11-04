@@ -7,8 +7,8 @@ import {
   type ChartElement,
   type DeckBundle,
   type Slide,
-} from "@pptthing/dialect";
-import { writeDeck } from "@pptthing/writer";
+} from "@carpenter/dialect";
+import { writeDeck } from "@carpenter/writer";
 import { importPptx } from "../src/import/pptx.js";
 
 test("pptx import: theme, slides, names, text and native charts round-trip", () => {

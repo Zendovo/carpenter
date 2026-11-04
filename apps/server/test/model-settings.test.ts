@@ -4,7 +4,7 @@ import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-process.env.PPTTHING_HOME = mkdtempSync(join(tmpdir(), "pptthing-models-"));
+process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-models-"));
 process.env.AGENT_PROVIDER = "demo";
 const store = await import("../src/state/store.js");
 const settings = await import("../src/state/model-settings.js");

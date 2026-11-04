@@ -1,4 +1,4 @@
-import type { ShapeElement, Theme } from "@pptthing/dialect";
+import type { ShapeElement, Theme } from "@carpenter/dialect";
 import { emu, esc } from "./xml.js";
 import { fillXml } from "./theme-build.js";
 

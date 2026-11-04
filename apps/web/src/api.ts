@@ -1,4 +1,4 @@
-import type { Deck, DeckFurniture, Diagnostic, PatchOp, SlideDoc, Theme } from "@pptthing/dialect";
+import type { Deck, DeckFurniture, Diagnostic, PatchOp, SlideDoc, Theme } from "@carpenter/dialect";
 
 export async function streamEvents(
   url: string,
@@ -131,6 +131,24 @@ export async function patchSlide(
   const body = (await res.json().catch(() => null)) as (PatchResult & { error?: string }) | null;
   if (typeof body?.applied !== "boolean") {
     throw new Error(body?.error ?? `patch failed (${res.status})`);
+  }
+  return body;
+}
+
+export async function renameProjectRequest(
+  projectId: string,
+  title: string,
+): Promise<PatchResult & { title?: string }> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  const body = (await res.json().catch(() => null)) as
+    | (PatchResult & { title?: string; error?: string })
+    | null;
+  if (typeof body?.applied !== "boolean") {
+    throw new Error(body?.error ?? `rename failed (${res.status})`);
   }
   return body;
 }

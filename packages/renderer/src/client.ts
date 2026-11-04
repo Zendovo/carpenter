@@ -1,7 +1,7 @@
 import { renderSlide } from "./render.js";
 import { measureStage } from "./measure.js";
-import { effectiveBackground } from "@pptthing/dialect";
-import { applyPatches, type DeckBundle, type Diagnostic, type PatchOp, type Slide } from "@pptthing/dialect";
+import { effectiveBackground } from "@carpenter/dialect";
+import { applyPatches, type DeckBundle, type Diagnostic, type PatchOp, type Slide } from "@carpenter/dialect";
 
 declare const window: Window & { __BUNDLE__: string };
 

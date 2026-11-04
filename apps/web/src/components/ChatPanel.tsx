@@ -286,9 +286,9 @@ export default function ChatPanel({
       <div className="chathead">
         <div className="chatbrand">
           <span className="mark">
-            <span className="material-symbols-outlined">auto_awesome</span>
+            <span className="material-symbols-outlined">handyman</span>
           </span>
-          Slide Copilot
+          Carpenter
         </div>
         {selectedId ? (
           <div className="chatheadright">
@@ -340,7 +340,7 @@ export default function ChatPanel({
         {busy ? (
           <div className="busy">
             <span className="material-symbols-outlined">auto_awesome</span>
-            Refining slide canvas…
+            Working…
           </div>
         ) : null}
       </div>
@@ -348,16 +348,13 @@ export default function ChatPanel({
       {chat.length === 0 && !busy && !text.trim() && !composerFocused ? (
         <div className="emptychat">
           <div className="emptyicon">
-            <span className="material-symbols-outlined">auto_awesome</span>
+            <span className="material-symbols-outlined">handyman</span>
           </div>
-          <h3>Slide Copilot</h3>
-          <p>
-            Edit the active slide, generate a layout, or ask about this deck. Select an element on
-            the canvas to target it.
-          </p>
+          <h3>Carpenter</h3>
+          <p>Edit the deck, build a slide, or ask about the current selection.</p>
           <div className="emptysuggestions">
-            <button onClick={() => focusAgent("Make this slide punchier for investors.")}>
-              Make this slide punchier
+            <button onClick={() => focusAgent("Make this slide clearer and more direct.")}>
+              Make this slide clearer
             </button>
             <button onClick={() => focusAgent("Add a slide about our roadmap.")}>
               Add a roadmap slide
@@ -489,7 +486,7 @@ export default function ChatPanel({
                 send();
               }
             }}
-            placeholder={busy ? "Agent working…" : "Ask AI to edit this slide or @reference an element…"}
+            placeholder={busy ? "Working…" : "Ask Carpenter to edit this slide or @mention an element…"}
             disabled={busy}
           />
           <div className="composerbar">

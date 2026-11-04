@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://pptthing.dev/schema/v1/deck.schema.json",
-  "title": "pptThing dialect v1",
+  "$id": "https://carpenter.dev/schema/v1/deck.schema.json",
+  "title": "Carpenter dialect v1",
   "$comment": "Root validates a deck manifest. Slides validate via $defs.slide (inline or standalone file). All objects reject unknown properties.",
   "$ref": "#/$defs/deck",
   "$defs": {

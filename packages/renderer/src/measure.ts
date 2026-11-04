@@ -1,5 +1,5 @@
-import type { Diagnostic, Slide } from "@pptthing/dialect";
-import { CANVAS } from "@pptthing/dialect";
+import type { Diagnostic, Slide } from "@carpenter/dialect";
+import { CANVAS } from "@carpenter/dialect";
 
 export interface MeasureOpts {
   slideIdx: number;

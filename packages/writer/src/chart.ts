@@ -10,7 +10,7 @@ import {
   type ChartSpec,
   type LayoutSlot,
   type Theme,
-} from "@pptthing/dialect";
+} from "@carpenter/dialect";
 import { emu, esc, hex, NS, rel, relsXml, RT } from "./xml.js";
 import { fillXml } from "./theme-build.js";
 

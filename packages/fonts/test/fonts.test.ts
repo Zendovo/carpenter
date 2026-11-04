@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_LAYOUTS, DEFAULT_THEME, layoutPlaceholderElements, type Deck, type Slide } from "@pptthing/dialect";
-import { renderSlide } from "@pptthing/renderer";
+import { DEFAULT_LAYOUTS, DEFAULT_THEME, layoutPlaceholderElements, type Deck, type Slide } from "@carpenter/dialect";
+import { renderSlide } from "@carpenter/renderer";
 import { FONT_OPTIONS, fontFallbackStack, fontFamilyCss } from "../src/index.js";
 import { fontCssForFile, fontsDir } from "../src/server.js";
 

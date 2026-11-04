@@ -1,4 +1,4 @@
-# Agent context, memory & knowledge architecture — functional spec
+# Carpenter agent context, memory & knowledge architecture — functional spec
 
 **Status:** proposal. The Option A LangChain model-layer adapter is implemented
 and is the only model I/O path as of 2026-11-05; the legacy adapters were removed.
@@ -43,7 +43,7 @@ notes → retrieve + deck graph → semantic graph + subagents.
 
 ### 1.1 Purpose
 
-Define the functional requirements for a flagship agent runtime that can:
+Define the functional requirements for an agent runtime that can:
 
 - run long, multi-turn deck-building sessions without losing the thread;
 - stay inside every supported model's context window;
@@ -73,14 +73,14 @@ Define the functional requirements for a flagship agent runtime that can:
 - A general-purpose agent platform for non-deck tasks.
 - Replacing the deterministic checker or the renderer.
 - Training or fine-tuning a model.
-- Real-time multi-user collaboration (covered as a later flagship requirement, not
+- Real-time multi-user collaboration (covered as a later requirement, not
   designed here).
 - A graph database by default. The spec starts with relational storage and only
   escalates if measured thresholds are crossed.
 
 ### 1.4 Assumptions
 
-- Local-first single-user deployment remains the primary mode (`~/.pptthing`).
+- Local-first single-user deployment remains the primary mode (`~/.carpenter`).
 - A multi-user/server deployment is possible later; storage boundaries must not make
   that impossible.
 - The model catalog is heterogeneous: OpenAI-compatible Chat Completions, Responses,
@@ -699,7 +699,7 @@ Evaluation suites:
 ## 6. Functional requirements
 
 Priority: **P0** = required for a safe, usable v1 of the context engine; **P1** =
-flagship quality; **P2** = later differentiation.
+product quality; **P2** = later differentiation.
 
 ### 6.1 Context assembly and budgeting (CTX)
 
@@ -1187,7 +1187,7 @@ Events remain additive; old clients ignore unknown events.
   deck graph, asset library UI.
 - **Phase 4 — knowledge + delegation.** Add semantic graph, GraphRAG, consistency
   checks, subagents, model routing.
-- **Phase 5 — flagship polish.** Approvals, branching/rewind, collaboration hooks,
+- **Phase 5 — polish.** Approvals, branching/rewind, collaboration hooks,
   cost optimization, advanced evals.
 
 Rollout rules:
@@ -1259,7 +1259,7 @@ Rollout rules:
 ### 12.3 Deep Agents
 
 - **Pros:** prebuilt planning, subagents, filesystem context, summarization, memory,
-  skills, prompt caching — close to a flagship harness.
+  skills, prompt caching — close to a complete harness.
 - **Cons:** optimized for coding/research with a virtual filesystem; the deck domain
   needs slide/asset/graph-aware context, deterministic checker integration, and a
   visual review loop. It is a reference architecture and a possible later runtime, not
@@ -1580,8 +1580,8 @@ different problems and can be adopted separately.
 
 LangChain replaces the first layer. LangGraph replaces the second. **Neither replaces
 the third.** If the goal is "delete provider files," adopt LangChain. If the goal is
-"durable orchestration," evaluate LangGraph. If the goal is "a flagship deck agent,"
-the context engine is still the long pole.
+"durable orchestration," evaluate LangGraph. If the goal is "a production deck agent,"
+the context engine is still the largest remaining work.
 
 ### 20.2 Option A — LangChain model layer first
 
@@ -1608,7 +1608,7 @@ Model factory:
 - Other OpenAI-compatible models → `ChatOpenAI`.
 - Demo/offline → keep the existing `DemoProvider` (it is task-aware, not a generic
   fake model).
-- Model catalog, key resolution, and `~/.pptthing/model-settings.json` remain custom.
+- Model catalog, key resolution, and `~/.carpenter/model-settings.json` remain custom.
 
 **Why this is attractive:**
 
@@ -1709,7 +1709,7 @@ fallback until the graph passes the full eval suite.
 3. **Only if durable orchestration is a near-term requirement:** do Option B's spike.
    Do not do it just to avoid maintaining the loop; the loop is small and works.
 4. **Regardless of A/B:** build the context engine, compaction, notes, retrieval, and
-   graph. That is the product moat and the bulk of the work.
+   graph. That is the main product work.
 
 ### 20.5 Decision matrix
 

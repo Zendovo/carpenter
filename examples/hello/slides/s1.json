@@ -3,7 +3,7 @@
   "bg": {
     "color": "#0F172A"
   },
-  "notes": "Opening line: decks are code now.",
+  "notes": "Opening line: the deck is edited as structured JSON.",
   "elements": [
     {
       "id": "s1.title",
@@ -44,7 +44,7 @@
         {
           "runs": [
             {
-              "text": "AI-native decks, built on a checked dialect",
+              "text": "Checked slides, native charts, real PowerPoint",
               "size": 24,
               "color": "#94A3B8"
             }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { DeckFurniture, FurniturePart } from "@pptthing/dialect";
+import type { DeckFurniture, FurniturePart } from "@carpenter/dialect";
 import { applyFurniture } from "../actions.js";
 import { useStore } from "../state/store.js";
 

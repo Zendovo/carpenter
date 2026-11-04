@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { Slide } from "@pptthing/dialect";
-import { deckLayouts } from "@pptthing/dialect";
-import { renderSlide } from "@pptthing/renderer";
+import type { Slide } from "@carpenter/dialect";
+import { deckLayouts } from "@carpenter/dialect";
+import { renderSlide } from "@carpenter/renderer";
 import { assetUrl } from "../api.js";
 import { addSlide, newDeck, removeSlide, renameSlide, reorderSlides } from "../actions.js";
 import { useStore } from "../state/store.js";

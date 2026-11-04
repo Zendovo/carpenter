@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { applyPatches, type Deck, type Diagnostic, type PatchOp, type ShapeKind, type Slide, type SlideDoc } from "@pptthing/dialect";
+import { applyPatches, type Deck, type Diagnostic, type PatchOp, type ShapeKind, type Slide, type SlideDoc } from "@carpenter/dialect";
 
 export interface ChatItem {
   id: number;

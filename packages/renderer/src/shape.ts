@@ -1,5 +1,5 @@
-import type { ShapeElement, Theme } from "@pptthing/dialect";
-import { resolveColor } from "@pptthing/dialect";
+import type { ShapeElement, Theme } from "@carpenter/dialect";
+import { resolveColor } from "@carpenter/dialect";
 
 const LINE_KINDS = new Set(["line", "arrow", "elbow", "curve", "polyline", "scribble"]);
 

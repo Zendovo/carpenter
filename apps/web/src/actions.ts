@@ -14,7 +14,7 @@ import {
   type Slide,
   type Theme,
   type Transition,
-} from "@pptthing/dialect";
+} from "@carpenter/dialect";
 import {
   addSlideRequest,
   deleteSlideRequest,
@@ -23,6 +23,7 @@ import {
   importPptxRequest,
   patchSlide,
   redoRequest,
+  renameProjectRequest,
   reorderSlidesRequest,
   setFurnitureRequest,
   setThemeRequest,
@@ -452,6 +453,19 @@ export async function applyFonts(fonts: Theme["fonts"]): Promise<void> {
   await applyTheme({ ...base, fonts });
 }
 
+/** Rename the deck/project; the manifest title is the project name. */
+export async function renameProject(title: string): Promise<void> {
+  const st = useStore.getState();
+  if (!st.projectId) return;
+  try {
+    const r = await renameProjectRequest(st.projectId, title);
+    if (!r.applied) throw rejection(r);
+    await refresh();
+  } catch (e) {
+    report(e);
+  }
+}
+
 /** Set deck-wide furniture and the active slide's per-slide hide list. */
 export async function applyFurniture(
   furniture: DeckFurniture | null,
@@ -534,7 +548,7 @@ export async function importDeck(files: File[]): Promise<void> {
   if (files.length === 0) return;
   try {
     const p = await importDeckRequest(files);
-    localStorage.setItem("pptthing.project", p.id);
+    localStorage.setItem("carpenter.project", p.id);
     useStore
       .getState()
       .setProject(p.id, p.manifest, p.slideDocs, { canUndo: p.canUndo, canRedo: p.canRedo, model: p.model });
@@ -547,7 +561,7 @@ export async function importDeck(files: File[]): Promise<void> {
 export async function importPptx(file: File): Promise<void> {
   try {
     const p = await importPptxRequest(file);
-    localStorage.setItem("pptthing.project", p.id);
+    localStorage.setItem("carpenter.project", p.id);
     const st = useStore.getState();
     st.setProject(p.id, p.manifest, p.slideDocs, { canUndo: p.canUndo, canRedo: p.canRedo, model: p.model });
     if (p.warnings && p.warnings.length > 0) {
@@ -573,7 +587,7 @@ export async function newDeck(): Promise<void> {
     });
     const j = (await res.json().catch(() => null)) as (ProjectPayload & { error?: string }) | null;
     if (!res.ok || !j?.id) throw new Error(j?.error ?? `could not create deck (${res.status})`);
-    localStorage.setItem("pptthing.project", j.id);
+    localStorage.setItem("carpenter.project", j.id);
     useStore.getState().setProject(j.id, j.manifest, j.slideDocs, {
       canUndo: j.canUndo,
       canRedo: j.canRedo,

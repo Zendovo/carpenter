@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { checkDeck, type Slide } from "@pptthing/dialect";
+import { checkDeck, type Slide } from "@carpenter/dialect";
 import { bundleOf, getProject, tryRedo, tryUndo } from "../state/store.js";
-import { dataUriAsset, writeDeck, type Asset } from "@pptthing/writer";
+import { dataUriAsset, writeDeck, type Asset } from "@carpenter/writer";
 
 export const opRoutes = new Hono();
 

@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { carpenterHome } from "./home.js";
 
 export type ModelProviderKind = "opencode" | "openai" | "custom" | "demo";
 export type KeySource = "settings" | "opencode-auth" | "env" | "none";
@@ -28,7 +29,7 @@ const DEFAULT_OPENCODE_URL = "https://opencode.ai/zen/go/v1";
 const DEFAULT_OPENAI_URL = "https://api.openai.com/v1";
 
 function rootDir(): string {
-  return process.env.PPTTHING_HOME ?? join(homedir(), ".pptthing");
+  return carpenterHome();
 }
 
 export function modelSettingsPath(): string {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { AgentEvent, Diagnostic, PatchOp } from "@pptthing/dialect";
-import { effectiveBackground } from "@pptthing/dialect";
-import { measureStage, stageCss } from "@pptthing/renderer";
+import type { AgentEvent, Diagnostic, PatchOp } from "@carpenter/dialect";
+import { effectiveBackground } from "@carpenter/dialect";
+import { measureStage, stageCss } from "@carpenter/renderer";
 import { useStore } from "./state/store.js";
 import { streamEvents } from "./api.js";
 import { redoDeck, undoDeck } from "./actions.js";
@@ -29,7 +29,8 @@ export default function App() {
 
   async function boot() {
     const st = useStore.getState();
-    const saved = localStorage.getItem("pptthing.project");
+    const saved =
+      localStorage.getItem("carpenter.project") ?? localStorage.getItem("pptthing.project");
     if (saved) {
       const res = await fetch(`/api/projects/${saved}`);
       if (res.ok) {
@@ -46,7 +47,7 @@ export default function App() {
     });
     if (!res.ok) return;
     const j = await res.json();
-    localStorage.setItem("pptthing.project", j.id);
+    localStorage.setItem("carpenter.project", j.id);
     st.setProject(j.id, j.manifest, j.slideDocs, { canUndo: j.canUndo, canRedo: j.canRedo, model: j.model });
     afterBoot();
   }

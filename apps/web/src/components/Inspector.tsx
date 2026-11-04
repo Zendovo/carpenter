@@ -1,5 +1,5 @@
-import { findSlot, slideLayout } from "@pptthing/dialect";
-import { FONT_OPTIONS } from "@pptthing/fonts";
+import { findSlot, slideLayout } from "@carpenter/dialect";
+import { FONT_OPTIONS } from "@carpenter/fonts";
 import { setBackground, setTextFont } from "../actions.js";
 import { useStore } from "../state/store.js";
 

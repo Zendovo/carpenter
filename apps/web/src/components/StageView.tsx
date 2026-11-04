@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
-import type { Box, Paragraph, Point, ShapeKind, SlotStyle } from "@pptthing/dialect";
-import { deckTheme, findSlot, slideLayout } from "@pptthing/dialect";
-import { fontFamilyCss } from "@pptthing/fonts";
-import { renderSlide } from "@pptthing/renderer";
+import type { Box, Paragraph, Point, ShapeKind, SlotStyle } from "@carpenter/dialect";
+import { deckTheme, findSlot, slideLayout } from "@carpenter/dialect";
+import { fontFamilyCss } from "@carpenter/fonts";
+import { renderSlide } from "@carpenter/renderer";
 import { assetUrl } from "../api.js";
 import { addImage, addShape, moveBox, replaceParagraphs } from "../actions.js";
 import { useStore } from "../state/store.js";

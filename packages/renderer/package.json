@@ -1,10 +1,10 @@
 {
-  "name": "@pptthing/renderer",
+  "name": "@carpenter/renderer",
   "version": "0.1.0",
   "type": "module",
   "main": "./src/index.ts",
   "dependencies": {
-    "@pptthing/dialect": "*",
-    "@pptthing/fonts": "*"
+    "@carpenter/dialect": "*",
+    "@carpenter/fonts": "*"
   }
 }

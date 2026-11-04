@@ -10,8 +10,8 @@ import type {
   ShapeKind,
   Slide,
   Transition,
-} from "@pptthing/dialect";
-import { checkDeck, deckLayouts, findLayout } from "@pptthing/dialect";
+} from "@carpenter/dialect";
+import { checkDeck, deckLayouts, findLayout } from "@carpenter/dialect";
 import { randomUUID } from "node:crypto";
 import type { ProviderImage, ToolSpec } from "./provider.js";
 import {

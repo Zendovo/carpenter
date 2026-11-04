@@ -145,7 +145,7 @@ function makeProviderForModel(opts: { baseUrl?: string; apiKey: string; model: s
     apiKey: opts.apiKey,
     model: opts.model,
     sessionId: opts.sessionKey,
-    userAgent: "pptthing/0.1.0",
+    userAgent: "carpenter/0.1.0",
     protocol: protocolForModel(opts.model),
   });
 }
@@ -187,7 +187,7 @@ async function fetchLiveModelIds(): Promise<{ ids: string[]; error?: string }> {
     const res = await fetch(`${conn.baseUrl.replace(/\/$/, "")}/models`, {
       headers: {
         Authorization: `Bearer ${conn.apiKey}`,
-        ...(conn.provider === "opencode" ? { "x-opencode-session": "pptthing-model-catalog" } : {}),
+        ...(conn.provider === "opencode" ? { "x-opencode-session": "carpenter-model-catalog" } : {}),
       },
       signal: AbortSignal.timeout(6000),
     });

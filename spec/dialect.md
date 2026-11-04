@@ -1,4 +1,4 @@
-# pptThing Dialect Spec — v1
+# Carpenter Dialect Spec — v1
 
 The interchange format between AI agents, the renderer, and the pptx writer.
 Everything here is designed around one principle: **correctness is enforced by construction wherever possible; the checker catches the rest.**
@@ -97,7 +97,7 @@ theme (12 color slots + major/minor fonts)
 - `level`: 0–4 → `a:pPr lvl`, indent/bullet metrics inherited from the shipped master's 5-level `lstStyle`.
 - `font`: `major | minor` (theme slots) or a font family name such as `Inter`. The editor's picker offers the self-hosted catalog; imports may carry other family names and fall back by category. The writer emits the family as `a:latin@typeface`.
 - **No autofit in v1.** Text that doesn't fit its box is a checker **error**, not silent shrink. This is deliberate: it makes overflow an agent-visible failure instead of a Chrome-vs-PowerPoint drift.
-- `role` is a free-form semantic hint (`title`, `subtitle`, `body`, `caption`, …). v1: defaults + checker context only. The role-based layouter (model emits roles, deterministic pass fills boxes) is v2 sugar — the file format is already 100% absolute geometry.
+- `role` is a free-form semantic hint (`title`, `subtitle`, `body`, `caption`, …). v1: defaults + checker context only. The role-based layouter (model emits roles, deterministic pass fills boxes) is a v2 convenience — the file format is already 100% absolute geometry.
 
 ### 4.2 `image`
 

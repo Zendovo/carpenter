@@ -21,8 +21,8 @@ import {
   type Theme,
   type ThemeColorKey,
   type Transition,
-} from "@pptthing/dialect";
-import { imageSize } from "@pptthing/writer";
+} from "@carpenter/dialect";
+import { imageSize } from "@carpenter/writer";
 import type { ProjectAsset } from "../state/store.js";
 
 const EMU_PER_PX = 9525;

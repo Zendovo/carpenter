@@ -9,9 +9,9 @@ import {
   type Diagnostic,
   type Slide,
   type SlideDoc,
-} from "@pptthing/dialect";
-import { writeDeck, imageSize, dataUriAsset, type Asset } from "@pptthing/writer";
-import { renderPage } from "@pptthing/renderer";
+} from "@carpenter/dialect";
+import { writeDeck, imageSize, dataUriAsset, type Asset } from "@carpenter/writer";
+import { renderPage } from "@carpenter/renderer";
 import esbuild from "esbuild";
 import { measureDeckHeadless } from "./headless.js";
 
@@ -213,7 +213,7 @@ for (let i = 1; i < args.length; i++) {
 
 const usage = () =>
   console.log(
-    "usage: pptthing <check|fix|render|export> <deckDir> [--no-measure] [--write] [-o out]",
+    "usage: carpenter <check|fix|render|export> <deckDir> [--no-measure] [--write] [-o out]",
   );
 
 switch (cmd) {

@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentEvent } from "@pptthing/dialect";
+import type { AgentEvent } from "@carpenter/dialect";
 import type { AgentProvider, ProviderResponse, ToolSpec } from "../src/agent/provider.js";
 
-process.env.PPTTHING_HOME = mkdtempSync(join(tmpdir(), "pptthing-loop-"));
+process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-loop-"));
 const store = await import("../src/state/store.js");
 const { runAgent } = await import("../src/agent/loop.js");
 
