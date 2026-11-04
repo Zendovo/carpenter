@@ -180,7 +180,7 @@ export function renderPage(bundle: DeckBundle, clientSrc = "client.js"): string 
   const stages = bundle.slideDocs
     .map((sd, i) => renderSlide(sd.doc, i, { deck: bundle.manifest }))
     .join("");
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bundle.manifest.title ?? "deck")} — Carpenter preview</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bundle.manifest.title ?? "deck")} | Carpenter preview</title>
 <style>${stageCss}
   body{margin:0;background:#1a1d23;font-family:var(--font-minor);display:flex;gap:24px;padding:24px}
   #stages{display:flex;flex-direction:column;gap:24px}
