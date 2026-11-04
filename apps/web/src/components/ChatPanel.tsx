@@ -286,7 +286,7 @@ export default function ChatPanel({
       <div className="chathead">
         <div className="chatbrand">
           <span className="mark">
-            <span className="material-symbols-outlined">handyman</span>
+            <img src="/carpenter-mark.png" alt="" />
           </span>
           Carpenter
         </div>

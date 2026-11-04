@@ -80,7 +80,7 @@ export default function TopBar() {
     <header className="topbar">
       <div className="topcluster left">
         <div className="logomark">
-          <span className="material-symbols-outlined">handyman</span>
+          <img src="/carpenter-mark.png" alt="" />
         </div>
         <div className="deckmeta">
           {editingTitle ? (

@@ -155,6 +155,13 @@ button {
 .logomark .material-symbols-outlined {
   font-size: 15px;
 }
+.logomark img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 7px;
+}
 
 .deckmeta {
   display: flex;
@@ -1105,6 +1112,13 @@ button {
 }
 .chatbrand .mark .material-symbols-outlined {
   font-size: 14px;
+}
+.chatbrand .mark img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 7px;
 }
 .chatstatus {
   color: var(--muted);
