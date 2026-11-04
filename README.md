@@ -1,8 +1,14 @@
+<p align="center">
+  <img src="apps/web/public/carpenter-mark.png" alt="Carpenter logo" width="88" />
+</p>
+
 # Carpenter
 
 Carpenter is an AI deck editor. The agent edits slides in a small JSON dialect,
 a checker enforces the contract, and the same deck renders to HTML or exports
 to a real `.pptx`.
+
+![Carpenter editor](docs/assets/carpenter-app.png)
 
 ```
 apps/web        React editor: stage, rail, chat, inspector, diagnostics
