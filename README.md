@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/web/public/carpenter-mark.png" alt="Carpenter logo" width="88" />
+  <img src="docs/assets/carpenter-banner.png" alt="Carpenter" width="100%" />
 </p>
 
 # Carpenter

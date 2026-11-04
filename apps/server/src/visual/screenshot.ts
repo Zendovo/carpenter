@@ -248,7 +248,7 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function renderHtmlToPng(
+export async function renderHtmlToPng(
   html: string,
   width: number,
   height: number,
