@@ -2,8 +2,6 @@
   <img src="docs/assets/carpenter-banner.png" alt="Carpenter" width="100%" />
 </p>
 
-# Carpenter
-
 Carpenter is an AI deck editor. The agent edits slides in a small JSON dialect,
 a checker enforces the contract, and the same deck renders to HTML or exports
 to a real `.pptx`.
