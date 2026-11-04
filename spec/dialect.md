@@ -7,7 +7,7 @@ Everything here is designed around one principle: **correctness is enforced by c
 
 ## 1. Goals / Non-goals (v1)
 
-**Goals:** background (color/image) · text boxes (titles, paragraphs, bullets) · images · native shapes/lines/connectors/freeforms · charts (column/bar/line/area/pie/doughnut) · themes (12-slot colors + fonts) · layouts with placeholders · slide transitions · speaker notes · deterministic rendering · checker with agent-actionable diagnostics · pptx export.
+**Goals:** background (color/image) · text boxes (titles, paragraphs, bullets) · images (PNG/JPEG/GIF/SVG) · native shapes/lines/connectors/freeforms · charts (column/bar/line/area/pie/doughnut) · themes (12-slot colors + fonts) · layouts with placeholders · deck header/footer/date/page-number furniture · slide transitions · speaker notes · deterministic rendering · checker with agent-actionable diagnostics · pptx export.
 
 **Non-goals (deferred):** animation timelines/keyframes, tables, multi-canvas sizes, autofit/shrink, shape rotation/grouping/boolean ops, SmartArt, chart types beyond the six v1 kinds, arbitrary theme/layout import and theme authoring UI, presenter notes view.
 
@@ -35,6 +35,7 @@ assets/...                   ← images, referenced by relative path
 - **Slide order = array order.** Ordinals are positional, 1-based: `@pg3` = third entry. Never stored, always derived.
 - **Slide names** are optional (`slide.name`), used as the rail label and written to the slide's `p:cSld@name`; content titles remain separate.
 - **Slide transitions** are optional (`slide.transition`): `{type:"none"|"fade"|"push"|"wipe"|"zoom", duration?:ms, direction?:"left"|"right"|"up"|"down"}`. `direction` applies to push/wipe. PowerPoint quantises duration to fast/med/slow; the app plays the exact ms duration.
+- **Deck furniture** is optional (`deck.furniture`): header/footer/date text and slide numbers. It is deck-wide, rendered/exported as overlays, and can be hidden per slide with `slide.furniture.hide`. `hideOnTitle` omits it on the first slide. `{page}` / `{total}` work in header/footer/date text.
 - **Element ids** are explicit, slug-shaped (`s1.title`, `hero-img`), unique per deck, and stable across edits. They are the addressing substrate for `@`-references, inspect-element, diagnostics, and patches. JSON Pointer (`/elements/2/box/h`) is the structural address; ids are the semantic address. The checker maintains the id→pointer map.
 - **z-order = element array order** (painter's algorithm). No z-index property.
 
@@ -56,6 +57,24 @@ theme (12 color slots + major/minor fonts)
 - Effective background resolution: slide `bg` → layout background → manifest `defaultBackground` → theme `lt1`. The default is emitted as `bg1`, so it follows theme changes; explicit hex stays fixed.
 - The renderer resolves the same theme/layout chain, including slot typography and per-deck fonts.
 
+### 3.2 Header, footer and slide-number furniture
+
+```jsonc
+"furniture": {
+  "header": { "text": "Q3 review", "size": 12, "color": "dk1" },
+  "footer": { "text": "Confidential · {page}/{total}" },
+  "date":   { "text": "Nov 2026" },
+  "slideNumber": { "format": "number-total", "start": 1 }, // number | number-total | page-number
+  "hideOnTitle": true
+}
+```
+
+- `deck.furniture` is the source of truth; it is not duplicated into `slide.elements`.
+- Each item may override `box`, `size`, `color`, `font`, `align`, `bold`. Defaults sit in the 20–26 px margins.
+- `slide.furniture.hide` is `["header"|"footer"|"date"|"slideNumber"]` for per-slide exceptions.
+- Page numbers are `start + slideIndex`; hiding on the title slide does not renumber the rest.
+- Renderer and writer render the same resolved text. The writer emits real text boxes; the renderer uses `.furniture` overlays and the checker validates their boxes and warns on overlong text.
+
 ## 4. Elements
 
 ### 4.1 `text`
@@ -76,7 +95,7 @@ theme (12 color slots + major/minor fonts)
 - `paragraphs[]` → `a:p`; `runs[]` → `a:r`. A run is `{text, bold?, italic?, underline?, size?, color?, font?}`.
 - `bullet`: `none | dot | dash | number` → `buNone / buChar "•" / buChar "–" / buAutoNum`.
 - `level`: 0–4 → `a:pPr lvl`, indent/bullet metrics inherited from the shipped master's 5-level `lstStyle`.
-- `font`: `major | minor` (theme slots). v1 exposes no other fonts.
+- `font`: `major | minor` (theme slots) or a font family name such as `Inter`. The editor's picker offers the self-hosted catalog; imports may carry other family names and fall back by category. The writer emits the family as `a:latin@typeface`.
 - **No autofit in v1.** Text that doesn't fit its box is a checker **error**, not silent shrink. This is deliberate: it makes overflow an agent-visible failure instead of a Chrome-vs-PowerPoint drift.
 - `role` is a free-form semantic hint (`title`, `subtitle`, `body`, `caption`, …). v1: defaults + checker context only. The role-based layouter (model emits roles, deterministic pass fills boxes) is v2 sugar — the file format is already 100% absolute geometry.
 
@@ -88,6 +107,8 @@ theme (12 color slots + major/minor fonts)
   "src": "assets/hero.png",           // deck-relative path or data: URI
   "fit": "contain", "alt": "…" }
 ```
+
+- Raster formats: PNG, JPEG, GIF. SVG is accepted as input; the server upload path rasterizes it to a high-resolution PNG, while deck-folder/PPTX imports may keep native SVG media (the writer emits `image/svg+xml` plus an `svg` content-type default). Native SVG needs a modern PowerPoint/Keynote viewer; uploaded SVGs are rasterized for maximum compatibility.
 
 `fit` semantics shared by renderer (`object-fit`) and writer (`srcRect` crop math): `fill` = stretch to box, `contain` = fit inside, letterbox, `cover` = fill box, crop. `alt` → `descr` attribute.
 
@@ -199,6 +220,8 @@ Output is a uniform diagnostic:
 | `LAYOUT_OFF_CANVAS` | 2 | error | layout slot box outside the canvas |
 | `SLOT_UNKNOWN` | 2 | error | `element.slot` does not exist in the layout |
 | `SLOT_DUP` | 2 | error | slot used by more than one element (or duplicate slot id) |
+| `FURNITURE_OFF_CANVAS` | 2 | error | header/footer/date/page-number box outside the canvas |
+| `FURNITURE_TEXT_LONG` | 2 | warning | furniture text is longer than its box can reasonably fit |
 | `GEOM_OFF_CANVAS` | 2 | error | box not fully inside 0,0,1280,720 |
 | `TEXT_EMPTY` | 2 | error | paragraph of only whitespace |
 | `IMAGE_UNREADABLE` | 2 | error | src missing/undecodable |
@@ -249,6 +272,8 @@ Output is a uniform diagnostic:
 | shape fill/stroke | `a:solidFill` / `a:noFill` / `a:ln` (`a:prstDash`) |
 | `flipH`/`flipV` | `a:xfrm@flipH` / `@flipV` |
 | slide transition | `p:transition` + `p:fade` / `p:push` / `p:wipe` / `p:zoom` (spd fast/med/slow) |
+| deck furniture | text `p:sp` boxes appended to every visible slide |
+| page number | resolved text (`1`, `1 / 12`, `Page 1`) at `start + index` |
 | notes | notesSlide part |
 | element order | `p:spTree` child order |
 | deck title/author | `docProps/core.xml` |
@@ -263,7 +288,7 @@ The writer emits a **theme part from the deck manifest**, plus a slide master an
 
 ## 9. Open questions for the PoC
 
-1. **Font availability on the viewer's machine** — the default deck theme uses Arial so exports are portable; custom theme fonts are names only and viewers fall back if absent. Future: warn on missing fonts or offer embedded-font licensing.
+1. **Font availability on the viewer's machine** — the default deck theme uses Arial so exports are portable; custom theme/run fonts are names only in the PPTX and viewers fall back if absent. The editor renders from the self-hosted catalog; PowerPoint may substitute. Future: warn on missing fonts or offer embedded-font licensing.
 2. **Bullet metrics** — master `lstStyle` indents must match renderer CSS padding exactly; needs one calibration pass.
 3. **Overlap warning noise** — decide threshold or drop after first dogfood.
 4. **Markdown → runs** helper (inline `**bold**` in agent output) — parser lives where: agent-side convention or compiler frontend?

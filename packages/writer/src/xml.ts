@@ -39,7 +39,46 @@ export const RT = {
   package: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
 };
 
-/** Minimal PNG/JPEG dimension sniffing. */
+function svgLength(value: string | undefined): number | null {
+  if (!value) return null;
+  const m = value.trim().match(/^([\d.]+)\s*(px|pt|in|cm|mm)?$/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  switch ((m[2] ?? "px").toLowerCase()) {
+    case "pt": return (n * 96) / 72;
+    case "in": return n * 96;
+    case "cm": return (n * 96) / 2.54;
+    case "mm": return (n * 96) / 25.4;
+    default: return n;
+  }
+}
+
+function svgSize(bytes: Uint8Array): { w: number; h: number } | null {
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 8192));
+  if (!/<svg\b/i.test(head)) return null;
+  const tag = head.match(/<svg\b[^>]*>/i)?.[0] ?? "";
+  const attr = (name: string): string | undefined => {
+    const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i"));
+    return m ? (m[2] ?? m[3]) : undefined;
+  };
+  const vbRaw = attr("viewBox")?.trim().split(/[,\s]+/).map(Number);
+  const vb = vbRaw && vbRaw.length === 4 && vbRaw.every(Number.isFinite)
+    ? { w: vbRaw[2]!, h: vbRaw[3]! }
+    : null;
+  const style = attr("style") ?? "";
+  const styleLength = (name: string): string | undefined =>
+    style.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, "i"))?.[1]?.trim();
+  const width = svgLength(attr("width") ?? styleLength("width"));
+  const height = svgLength(attr("height") ?? styleLength("height"));
+  if (width && height) return { w: width, h: height };
+  if (vb && vb.w > 0 && vb.h > 0) return vb;
+  if (width && vb && vb.w > 0) return { w: width, h: width * (vb.h / vb.w) };
+  if (height && vb && vb.w > 0) return { w: height * (vb.w / vb.h), h: height };
+  return null;
+}
+
+/** Minimal PNG/JPEG/SVG dimension sniffing. */
 export function imageSize(bytes: Uint8Array): { w: number; h: number } | null {
   const u8 = (i: number) => bytes[i]!;
   const be = (i: number) => (u8(i) << 24) | (u8(i + 1) << 16) | (u8(i + 2) << 8) | u8(i + 3);
@@ -58,5 +97,5 @@ export function imageSize(bytes: Uint8Array): { w: number; h: number } | null {
       i += 2 + len;
     }
   }
-  return null;
+  return svgSize(bytes);
 }

@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { ChatItem } from "../state/store.js";
-import { addImage, addSlide, applyFixes } from "../actions.js";
+import { addImage, addSlide, applyFixes, attachDocument } from "../actions.js";
 import { rewritePromptRequest } from "../api.js";
 import { useStore } from "../state/store.js";
 import { FOCUS_AGENT, focusAgent } from "../ui.js";
 import Markdown from "./Markdown.js";
 import ModelPicker from "./ModelPicker.js";
 
-const ACCEPT = "image/png,image/jpeg,image/gif";
+const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml,.svg,application/pdf,.pdf";
 
 const TOOL_ICONS: Record<string, string> = {
   read_deck: "menu_book",
@@ -18,11 +18,19 @@ const TOOL_ICONS: Record<string, string> = {
   delete_slide: "delete",
   reorder_slides: "swap_vert",
   set_bg: "wallpaper",
+  set_furniture: "web_asset",
   add_chart: "bar_chart",
   add_shape: "category",
   set_transition: "animation",
   inspect_slide: "visibility",
   inspect_deck: "grid_view",
+  list_documents: "library_books",
+  read_document_outline: "toc",
+  list_document_tables: "table_chart",
+  read_document_table: "table_rows",
+  search_document_tables: "manage_search",
+  search_document: "manage_search",
+  read_document_pages: "description",
 };
 
 function renderUserText(text: string): ReactNode[] {
@@ -496,7 +504,7 @@ export default function ChatPanel({
               </button>
               <button
                 className="iconbtn"
-                title="Attach image"
+                title="Attach image or PDF"
                 disabled={busy || uploading}
                 onClick={() => fileRef.current?.click()}
               >
@@ -512,7 +520,10 @@ export default function ChatPanel({
                   e.target.value = "";
                   if (!file) return;
                   setUploading(true);
-                  void addImage(file).finally(() => setUploading(false));
+                  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+                  void (isPdf ? attachDocument(file) : addImage(file)).finally(() =>
+                    setUploading(false),
+                  );
                 }}
               />
             </div>

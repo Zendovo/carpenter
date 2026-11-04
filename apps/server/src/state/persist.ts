@@ -3,6 +3,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  unlinkSync,
   writeFileSync,
   statSync,
 } from "node:fs";
@@ -10,6 +11,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { imageSize } from "@pptthing/writer";
 import type { Deck, Slide } from "@pptthing/dialect";
+import type { ProjectDocument } from "../documents/types.js";
 import type { ProjectAsset, ProjectState } from "./store.js";
 
 export const MIME_EXT: Record<string, string> = {
@@ -23,6 +25,7 @@ export const EXT_MIME: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   gif: "image/gif",
+  svg: "image/svg+xml",
 };
 
 /** `PPTTHING_HOME` keeps tests (and alternate profiles) away from the real store. */
@@ -61,10 +64,83 @@ export function saveAsset(p: ProjectState, src: string, asset: ProjectAsset): vo
   writeFileSync(abs, asset.bytes);
 }
 
+export function documentsDir(id: string): string {
+  return join(projectDir(id), "documents");
+}
+
+function safeDocId(docId: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(docId)) throw new Error(`unsafe document id: ${docId}`);
+  return docId;
+}
+
+export function documentPdfPath(id: string, docId: string): string {
+  return join(documentsDir(id), `${safeDocId(docId)}.pdf`);
+}
+
+export function saveDocument(
+  p: ProjectState,
+  doc: ProjectDocument,
+  bytes: Uint8Array<ArrayBuffer>,
+): void {
+  const dir = documentsDir(p.id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(documentPdfPath(p.id, doc.id), bytes);
+  saveDocumentIndex(p);
+}
+
+export function saveDocumentIndex(p: ProjectState): void {
+  const dir = documentsDir(p.id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "index.json"),
+    JSON.stringify({ version: 1, documents: [...p.documents.values()] }, null, 2) + "\n",
+  );
+}
+
+export function loadDocuments(id: string): Map<string, ProjectDocument> {
+  const documents = new Map<string, ProjectDocument>();
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(documentsDir(id), "index.json"), "utf8"),
+    ) as { version?: number; documents?: ProjectDocument[] };
+    for (const doc of raw.documents ?? []) {
+      if (!doc || typeof doc.id !== "string") continue;
+      documents.set(doc.id, {
+        ...doc,
+        // Projects indexed before table extraction have no tables array.
+        tables: Array.isArray(doc.tables) ? doc.tables : [],
+      });
+    }
+  } catch {
+    /* older projects have no document index */
+  }
+  return documents;
+}
+
+export function readDocumentBytes(id: string, docId: string): Uint8Array<ArrayBuffer> | null {
+  try {
+    const buf = readFileSync(documentPdfPath(id, docId));
+    const bytes = new Uint8Array(buf.byteLength);
+    bytes.set(buf);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+export function deleteDocumentFiles(id: string, docId: string): void {
+  try {
+    unlinkSync(documentPdfPath(id, docId));
+  } catch {
+    /* already missing */
+  }
+}
+
 export interface LoadedProject {
   id: string;
   manifest: Deck;
   assets: Map<string, ProjectAsset>;
+  documents: Map<string, ProjectDocument>;
   model?: string;
 }
 
@@ -116,7 +192,13 @@ export function loadProject(id: string): LoadedProject | null {
     } catch {
       /* older projects have no settings.json */
     }
-    return { id, manifest, assets: loadAssets(id, manifest), ...(model ? { model } : {}) };
+    return {
+      id,
+      manifest,
+      assets: loadAssets(id, manifest),
+      documents: loadDocuments(id),
+      ...(model ? { model } : {}),
+    };
   } catch {
     return null;
   }

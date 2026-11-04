@@ -89,6 +89,17 @@ test("imageSize: PNG dimensions are sniffed from IHDR", () => {
   assert.deepEqual(imageSize(PNG_1X1), { w: 1, h: 1 });
 });
 
+test("imageSize: SVG dimensions come from width/height or viewBox", () => {
+  assert.deepEqual(
+    imageSize(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"></svg>')),
+    { w: 240, h: 120 },
+  );
+  assert.deepEqual(
+    imageSize(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"></svg>')),
+    { w: 320, h: 180 },
+  );
+});
+
 test("writer: OPC bundle contains the required parts", () => {
   const parts = partsOf();
   for (const path of [
@@ -391,4 +402,77 @@ test("writer: shapes, connectors, freeforms and transitions are native OOXML", (
   assert.match(xml, /<p:transition spd="med" advClick="1"><p:push dir="r"\/><\/p:transition>/);
   assert.match(xml, /<a:schemeClr val="accent1"\/>/);
   assert.match(xml, /<a:schemeClr val="accent2"\/>/);
+});
+
+test("writer: custom run font families become latin typefaces", () => {
+  const slide: Slide = {
+    id: "s1",
+    elements: [
+      {
+        id: "s1.title",
+        type: "text",
+        box: { x: 60, y: 60, w: 800, h: 100 },
+        paragraphs: [{ runs: [{ text: "Inter title", font: "Inter" }] }],
+      },
+    ],
+  };
+  const parts = partsOf(
+    { manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] },
+    new Map(),
+  );
+  assert.match(parts["ppt/slides/slide1.xml"]!, /<a:latin typeface="Inter"\/>/);
+});
+
+test("writer: header, footer, date and slide numbers export as slide text boxes", () => {
+  const first: Slide = { id: "s1", elements: [] };
+  const second: Slide = { id: "s2", elements: [] };
+  const parts = partsOf(
+    {
+      manifest: {
+        version: 1,
+        furniture: {
+          header: { text: "Q3 review" },
+          footer: { text: "Confidential" },
+          date: { text: "Nov 2026" },
+          slideNumber: { format: "number-total" },
+          hideOnTitle: true,
+        },
+        slides: [first, second],
+      },
+      slideDocs: [{ doc: first }, { doc: second }],
+    },
+    new Map(),
+  );
+
+  assert.doesNotMatch(parts["ppt/slides/slide1.xml"]!, /Q3 review/);
+  const xml = parts["ppt/slides/slide2.xml"]!;
+  assert.match(xml, /Q3 review/);
+  assert.match(xml, /Confidential/);
+  assert.match(xml, /Nov 2026/);
+  assert.match(xml, /2 \/ 2/);
+});
+
+test("writer: SVG assets are written as native media with the SVG content type", () => {
+  const svg = new TextEncoder().encode(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#2563eb"/></svg>',
+  );
+  const slide: Slide = {
+    id: "s1",
+    elements: [
+      {
+        id: "diagram",
+        type: "image",
+        box: { x: 100, y: 100, w: 400, h: 200 },
+        src: "assets/diagram.svg",
+        fit: "contain",
+      },
+    ],
+  };
+  const parts = partsOf(
+    { manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] },
+    new Map([["assets/diagram.svg", { bytes: svg, mime: "image/svg+xml", w: 240, h: 120 }]]),
+  );
+  assert.ok(parts["ppt/media/image1.svg"]);
+  assert.match(parts["ppt/slides/slide1.xml"]!, /r:embed="rId2"/);
+  assert.match(parts["[Content_Types].xml"]!, /Extension="svg" ContentType="image\/svg\+xml"/);
 });

@@ -341,7 +341,13 @@ export default function StageView() {
       original: text,
       box: { ...d.box },
       size: first?.size ?? slot?.style?.size ?? 20,
-      fontFamily: fontFamilyCss(fontRef === "major" ? theme.fonts.major : theme.fonts.minor),
+      fontFamily: fontFamilyCss(
+        fontRef === "major"
+          ? theme.fonts.major
+          : fontRef === "minor"
+            ? theme.fonts.minor
+            : fontRef,
+      ),
       fontWeight: (first?.bold ?? slot?.style?.bold) ? 700 : 400,
       fontStyle: (first?.italic ?? slot?.style?.italic) ? "italic" : "normal",
       style: slot?.style,
@@ -397,7 +403,9 @@ export default function StageView() {
   async function onDrop(e: DragEvent<HTMLDivElement>): Promise<void> {
     e.preventDefault();
     setFileOver(false);
-    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+    const files = [...e.dataTransfer.files].filter(
+      (f) => f.type.startsWith("image/") || /\.svg$/i.test(f.name),
+    );
     const host = hostRef.current;
     if (!files.length || !host) return;
 

@@ -34,6 +34,7 @@ const MUTATION_TOOLS = new Set([
   "delete_slide",
   "reorder_slides",
   "set_bg",
+  "set_furniture",
   "add_chart",
   "add_shape",
   "set_transition",

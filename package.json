@@ -16,7 +16,7 @@
     "fix": "tsx packages/cli/src/index.ts fix examples/hello",
     "render": "tsx packages/cli/src/index.ts render examples/hello",
     "export": "tsx packages/cli/src/index.ts export examples/hello",
-    "test": "tsx --test packages/dialect/test/*.test.ts packages/fonts/test/*.test.ts packages/writer/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.tsx"
+    "test": "tsx --test packages/dialect/test/*.test.ts packages/fonts/test/*.test.ts packages/renderer/test/*.test.ts packages/writer/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.tsx"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

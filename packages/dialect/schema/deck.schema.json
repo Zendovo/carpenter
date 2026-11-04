@@ -18,6 +18,7 @@
           "required": ["w", "h"]
         },
         "defaultBackground": { "$ref": "#/$defs/background" },
+        "furniture": { "$ref": "#/$defs/deckFurniture" },
         "theme": { "$ref": "#/$defs/theme" },
         "layouts": {
           "type": "array",
@@ -48,6 +49,7 @@
         "bg": { "$ref": "#/$defs/background" },
         "transition": { "$ref": "#/$defs/transition" },
         "notes": { "type": "string", "maxLength": 10000 },
+        "furniture": { "$ref": "#/$defs/slideFurniture" },
         "elements": { "type": "array", "items": { "$ref": "#/$defs/element" } },
         "ext": { "type": "object" }
       },
@@ -63,6 +65,67 @@
         "fit": { "enum": ["fill", "cover"] }
       },
       "anyOf": [{ "required": ["color"] }, { "required": ["image"] }],
+      "additionalProperties": false
+    },
+
+    "fontRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "$comment": "\"major\"/\"minor\" are theme references; anything else is a font family name."
+    },
+
+    "furnitureText": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "maxLength": 300 },
+        "box": { "$ref": "#/$defs/box" },
+        "size": { "type": "number", "minimum": 6, "maximum": 72 },
+        "color": { "$ref": "#/$defs/colorRef" },
+        "font": { "$ref": "#/$defs/fontRef" },
+        "align": { "enum": ["left", "center", "right"] },
+        "bold": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+
+    "slideNumberFurniture": {
+      "type": "object",
+      "properties": {
+        "format": { "enum": ["number", "number-total", "page-number"] },
+        "start": { "type": "integer", "minimum": 1, "maximum": 9999 },
+        "box": { "$ref": "#/$defs/box" },
+        "size": { "type": "number", "minimum": 6, "maximum": 72 },
+        "color": { "$ref": "#/$defs/colorRef" },
+        "font": { "$ref": "#/$defs/fontRef" },
+        "align": { "enum": ["left", "center", "right"] },
+        "bold": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+
+    "deckFurniture": {
+      "type": "object",
+      "properties": {
+        "header": { "$ref": "#/$defs/furnitureText" },
+        "footer": { "$ref": "#/$defs/furnitureText" },
+        "date": { "$ref": "#/$defs/furnitureText" },
+        "slideNumber": { "$ref": "#/$defs/slideNumberFurniture" },
+        "hideOnTitle": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+
+    "slideFurniture": {
+      "type": "object",
+      "properties": {
+        "hide": {
+          "type": "array",
+          "items": { "enum": ["header", "footer", "date", "slideNumber"] },
+          "uniqueItems": true,
+          "maxItems": 4
+        }
+      },
       "additionalProperties": false
     },
 
@@ -266,7 +329,7 @@
         "underline": { "type": "boolean" },
         "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 400, "$comment": "px; 1px = 0.75pt" },
         "color": { "$ref": "#/$defs/colorRef" },
-        "font": { "enum": ["major", "minor"] }
+        "font": { "$ref": "#/$defs/fontRef" }
       },
       "required": ["text"],
       "additionalProperties": false
@@ -401,7 +464,7 @@
     "slotStyle": {
       "type": "object",
       "properties": {
-        "font": { "enum": ["major", "minor"] },
+        "font": { "$ref": "#/$defs/fontRef" },
         "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 400 },
         "color": { "$ref": "#/$defs/colorRef" },
         "bold": { "type": "boolean" },

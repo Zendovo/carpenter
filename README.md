@@ -107,6 +107,11 @@ finish reason and tool-call count.
 - Only families used by the deck are downloaded by the browser. The theme menu
   has **Typography** selectors for headings and body; non-portable web fonts
   show an export-substitution warning.
+- Selecting a text element also exposes an inline **font picker** in the stage
+  toolbar. Runs can reference the theme (`major`/`minor`) or any catalog family
+  such as `Inter`, `Lora`, `Space Grotesk`, or `JetBrains Mono`. The same
+  families are loaded in headless screenshots and written to the PPTX as latin
+  typefaces.
 - The same `@font-face` CSS is injected into headless screenshots and CLI
   stage-3 measurement, and the app explicitly waits for the theme fonts before
   measuring. The text editor also uses the actual slide font, weight and style.
@@ -114,6 +119,10 @@ finish reason and tool-call count.
 - PPTX export still references font names. The web preview is exact for bundled
   fonts; a recipient without a chosen web font will see a substitution in
   PowerPoint/Keynote.
+- To add a family, add its WOFF2 faces under `apps/web/public/fonts/deck/`, add
+  the `@font-face` blocks to `apps/web/public/fonts/fonts.css`, and add the
+  family to `packages/fonts/src/catalog.ts`. The theme and text font pickers are
+  generated from that catalog.
 
 ## Visual inspection
 
@@ -150,6 +159,52 @@ every tiny patch.
 The deterministic `fix` loop is separate: it is convergence-based, stops as soon
 as there are no fixable errors or no progress, and uses 8 iterations as a safety
 net.
+
+## PDFs
+
+Attach a PDF from the chat composer (the paperclip accepts images and PDFs).
+The server extracts page text, metadata, section headings and page-anchored
+chunks, stores the original PDF under the project, and gives the agent compact
+document tools:
+
+- `list_documents` — attached PDFs and extraction status
+- `read_document_outline` — title, abstract, section outline and table list
+- `search_document` — BM25-style retrieval over page/section chunks
+- `read_document_pages` — read a narrow page range
+- `list_document_tables` — extracted tables with captions, dimensions and confidence
+- `read_document_table` — structured headers and rows
+- `search_document_tables` — search captions, headers and cells
+
+The agent never receives raw PDF bytes or an entire paper at once. It reads an
+outline, searches for evidence, then pulls small page ranges and cites page
+numbers in slide notes. Simple tables are reconstructed from PDF text positions;
+complex or image-only tables are not guessed. Scanned pages are detected and
+reported; OCR is not enabled yet, so image-only PDFs are marked `needs_ocr`
+instead of producing invented text.
+
+## Headers, footers & page numbers
+
+The top-bar **Header & footer** button sets deck-wide furniture:
+
+- header text
+- footer text (`{page}` and `{total}` tokens work in header/footer/date text)
+- a date line (with a **Today** button)
+- page numbers: `1`, `1 / 12`, or `Page 1`, with a configurable start
+- **Hide on title slide**
+- per-slide hiding of each item
+
+Furniture is rendered as a non-interactive overlay in the editor, presenter and
+screenshots, and exported as real text boxes on every slide in the `.pptx`.
+The agent can set it with `set_furniture` and hide items per slide through
+`patch_slide` at `/furniture/hide`.
+
+## SVG
+
+SVG files can be inserted from the toolbar, attached in chat, or dropped on the
+stage. Uploads are sanitized and rasterized to a high-resolution PNG, so the
+existing renderer, measurement checks and PPTX image pipeline all work
+unchanged. Deck-folder and PPTX imports also accept native SVG media, which
+stays vector and needs a modern PowerPoint/Keynote viewer.
 
 ## CLI
 

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { imageSize } from "@pptthing/writer";
 import { getProject } from "../state/store.js";
 import { MIME_EXT, saveAsset } from "../state/persist.js";
+import { rasterizeSvg } from "../assets/svg.js";
 
 export const assetRoutes = new Hono();
 
@@ -45,19 +46,40 @@ assetRoutes.post("/projects/:id/assets", async (c) => {
     return c.json({ error: "multipart field 'file' is required" }, 400);
   }
 
-  const ext = MIME_EXT[file.type];
-  if (!ext) {
-    return c.json({ error: `unsupported image type '${file.type || "unknown"}' (png, jpeg, gif)` }, 415);
-  }
   if (file.size > MAX_BYTES) {
     return c.json({ error: `image too large (max ${MAX_BYTES / 1024 / 1024} MB)` }, 413);
   }
 
+  const isSvg = file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const base = sanitize(file.name);
+
+  if (isSvg) {
+    let png;
+    try {
+      png = await rasterizeSvg(bytes, file.name);
+    } catch (e) {
+      return c.json(
+        { error: `SVG could not be rendered: ${e instanceof Error ? e.message : String(e)}` },
+        415,
+      );
+    }
+    let name = `${base}.png`;
+    for (let n = 2; p.assets.has(assetSrc(name)); n++) name = `${base}-${n}.png`;
+    const src = assetSrc(name);
+    p.assets.set(src, { bytes: png.bytes, mime: "image/png", w: png.w, h: png.h });
+    saveAsset(p, src, p.assets.get(src)!);
+    return c.json({ src, name, mime: "image/png", w: png.w, h: png.h }, 201);
+  }
+
+  const ext = MIME_EXT[file.type];
+  if (!ext) {
+    return c.json({ error: `unsupported image type '${file.type || "unknown"}' (png, jpeg, gif, svg)` }, 415);
+  }
+
   const dim = imageSize(bytes);
   if (!dim) return c.json({ error: "image could not be decoded" }, 415);
 
-  const base = sanitize(file.name);
   let name = `${base}.${ext}`;
   for (let n = 2; p.assets.has(assetSrc(name)); n++) name = `${base}-${n}.${ext}`;
   const src = assetSrc(name);

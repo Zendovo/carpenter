@@ -12,7 +12,8 @@ export interface Run {
   underline?: boolean;
   size?: number;
   color?: ColorRef;
-  font?: "major" | "minor";
+  /** "major"/"minor" resolve through the theme; any other value is a family name. */
+  font?: string;
 }
 
 export type ThemeColorKey =
@@ -63,7 +64,8 @@ export type PlaceholderType =
   | "chart";
 
 export interface SlotStyle {
-  font?: "major" | "minor";
+  /** "major"/"minor" resolve through the theme; any other value is a family name. */
+  font?: string;
   size?: number;
   color?: ColorRef;
   bold?: boolean;
@@ -212,6 +214,51 @@ export interface Background {
   fit?: "fill" | "cover";
 }
 
+export type FurniturePart = "header" | "footer" | "date" | "slideNumber";
+
+export interface FurnitureText {
+  /** Empty/omitted text disables the item. */
+  text?: string;
+  box?: Box;
+  size?: number;
+  color?: ColorRef;
+  /** "major"/"minor" resolve through the theme; any other value is a family name. */
+  font?: string;
+  align?: "left" | "center" | "right";
+  bold?: boolean;
+}
+
+export interface SlideNumberFurniture {
+  /** `number` → 1, `number-total` → 1 / 12, `page-number` → Page 1. */
+  format?: "number" | "number-total" | "page-number";
+  start?: number;
+  box?: Box;
+  size?: number;
+  color?: ColorRef;
+  /** "major"/"minor" resolve through the theme; any other value is a family name. */
+  font?: string;
+  align?: "left" | "center" | "right";
+  bold?: boolean;
+}
+
+/**
+ * Deck-wide furniture (PowerPoint's Insert → Header & Footer). These are
+ * rendered/exported as overlays, not stored as slide elements.
+ */
+export interface DeckFurniture {
+  header?: FurnitureText;
+  footer?: FurnitureText;
+  date?: FurnitureText;
+  slideNumber?: SlideNumberFurniture;
+  /** Omit all furniture on the first/title slide. */
+  hideOnTitle?: boolean;
+}
+
+export interface SlideFurniture {
+  /** Hide individual deck furniture items on this slide. */
+  hide?: FurniturePart[];
+}
+
 export interface Slide {
   id: string;
   name?: string;
@@ -219,6 +266,7 @@ export interface Slide {
   bg?: Background;
   transition?: Transition;
   notes?: string;
+  furniture?: SlideFurniture;
   elements: Element[];
   ext?: Record<string, unknown>;
 }
@@ -231,6 +279,7 @@ export interface Deck {
   theme?: Theme;
   layouts?: Layout[];
   defaultBackground?: Background;
+  furniture?: DeckFurniture;
   slides: (string | Slide)[];
   ext?: Record<string, unknown>;
 }

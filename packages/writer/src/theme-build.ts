@@ -25,8 +25,9 @@ export function fillXml(color: string, theme: Theme): string {
   return `<a:srgbClr val="${hex(color)}"/>`;
 }
 
-function fontXml(font: "major" | "minor" | undefined): string {
-  return `<a:latin typeface="${font === "major" ? "+mj-lt" : "+mn-lt"}"/>`;
+function fontXml(font: string | undefined): string {
+  const typeface = font === "major" ? "+mj-lt" : !font || font === "minor" ? "+mn-lt" : font;
+  return `<a:latin typeface="${esc(typeface)}"/>`;
 }
 
 export function themeXml(theme: Theme, name = "pptThing"): string {

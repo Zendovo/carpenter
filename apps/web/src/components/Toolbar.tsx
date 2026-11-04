@@ -6,7 +6,7 @@ import ShapeMenu from "./ShapeMenu.js";
 import TransitionDialog from "./TransitionDialog.js";
 import Inspector from "./Inspector.js";
 
-const ACCEPT = "image/png,image/jpeg,image/gif";
+const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml,.svg";
 
 export default function Toolbar() {
   const imageInput = useRef<HTMLInputElement>(null);

@@ -14,8 +14,10 @@ import {
   effectiveBackground,
   effectiveTextColor,
   findSlot,
+  furnitureElements,
   resolveColor,
   slideLayout,
+  type TextElement,
 } from "@pptthing/dialect";
 import { fontFamilyCss } from "@pptthing/fonts";
 import { chartTheme, renderChart } from "./chart.js";
@@ -36,7 +38,13 @@ function runHtml(r: Run, slot: SlotStyle | undefined, theme: Theme): string {
     r.underline ? "text-decoration:underline" : "",
     size !== undefined ? `font-size:${size}px` : "",
     colorRef ? `color:${resolveColor(colorRef, theme)}` : "",
-    font === "major" ? "font-family:var(--font-major)" : font === "minor" ? "font-family:var(--font-minor)" : "",
+    font === "major"
+      ? "font-family:var(--font-major)"
+      : font === "minor"
+        ? "font-family:var(--font-minor)"
+        : font
+          ? `font-family:${fontFamilyCss(font)}`
+          : "",
   ].filter(Boolean).join(";");
   return `<span style="${s}">${esc(r.text)}</span>`;
 }
@@ -63,6 +71,22 @@ function paragraphHtml(p: Paragraph, idx: number, slot: SlotStyle | undefined, t
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+}
+
+function textElementHtml(
+  el: TextElement,
+  className: string,
+  attrs: string,
+  theme: Theme,
+  slot?: SlotStyle,
+): string {
+  const pos = `position:absolute;left:${el.box.x}px;top:${el.box.y}px;width:${el.box.w}px;height:${el.box.h}px`;
+  const valign = VALIGN[el.vAlign ?? slot?.vAlign ?? "top"];
+  const empty = el.paragraphs.length === 0;
+  return (
+    `<div class="${className}" ${attrs}${empty ? ' data-empty="1"' : ""} style="${pos};display:flex;align-items:${valign}">` +
+    `<div class="tx">${el.paragraphs.map((p, i) => paragraphHtml(p, i, slot, theme)).join("")}</div></div>`
+  );
 }
 
 export interface RenderOpts {
@@ -114,16 +138,24 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
     if (el.type === "shape") {
       return `<div class="el el-shape" ${attrs} style="${pos}">${renderShape(el, theme)}</div>`;
     }
-    const valign = VALIGN[el.vAlign ?? slot?.style?.vAlign ?? "top"];
-    const empty = el.paragraphs.length === 0;
-    return `<div class="el el-text" ${attrs}${empty ? ' data-empty="1"' : ""} style="${pos};display:flex;align-items:${valign}">` +
-      `<div class="tx">${el.paragraphs.map((p, i) => paragraphHtml(p, i, slot?.style, theme)).join("")}</div></div>`;
+    return textElementHtml(el, "el el-text", attrs, theme, slot?.style);
   }).join("");
+
+  const furniture = furnitureElements(deck, slide, slideIdx)
+    .map((el) =>
+      textElementHtml(
+        el,
+        "furniture",
+        `data-furniture="${esc(el.role ?? "")}" data-id="${esc(el.id)}"`,
+        theme,
+      ),
+    )
+    .join("");
 
   const stageStyle = `width:${CANVAS.w}px;height:${CANVAS.h}px;` +
     `background-color:${bgColor};color:${textColor};` +
     `--font-major:${fontFamilyCss(theme.fonts.major)};--font-minor:${fontFamilyCss(theme.fonts.minor)}`;
-  return `<div class="stage" data-slide-idx="${slideIdx}" data-slide-id="${esc(slide.id)}" style="${stageStyle}">${bgLayer}${els}</div>`;
+  return `<div class="stage" data-slide-idx="${slideIdx}" data-slide-id="${esc(slide.id)}" style="${stageStyle}">${bgLayer}${els}${furniture}</div>`;
 }
 
 /**
@@ -141,6 +173,7 @@ export const stageCss = `
 .chartwrap{width:100%;height:100%}
 .chartwrap svg{display:block;width:100%;height:100%}
 .el-shape svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.furniture{position:absolute;pointer-events:none;z-index:2}
 `;
 
 export function renderPage(bundle: DeckBundle, clientSrc = "client.js"): string {

@@ -306,9 +306,15 @@ function addAsset(store: AssetStore, zip: Record<string, Uint8Array>, part: stri
   const raw = zip[part];
   if (!raw) return null;
   const ext = (part.split(".").pop() ?? "png").toLowerCase();
-  if (!["png", "jpg", "jpeg", "gif"].includes(ext)) return null;
+  if (!["png", "jpg", "jpeg", "gif", "svg"].includes(ext)) return null;
   const mime =
-    ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : "image/png";
+    ext === "jpg" || ext === "jpeg"
+      ? "image/jpeg"
+      : ext === "gif"
+        ? "image/gif"
+        : ext === "svg"
+          ? "image/svg+xml"
+          : "image/png";
   const bytes = new Uint8Array(raw.length);
   bytes.set(raw);
   const src = `assets/import-${++store.next}.${ext === "jpeg" ? "jpg" : ext}`;

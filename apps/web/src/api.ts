@@ -1,4 +1,4 @@
-import type { Deck, Diagnostic, PatchOp, SlideDoc, Theme } from "@pptthing/dialect";
+import type { Deck, DeckFurniture, Diagnostic, PatchOp, SlideDoc, Theme } from "@pptthing/dialect";
 
 export async function streamEvents(
   url: string,
@@ -84,6 +84,32 @@ export async function uploadAsset(projectId: string, file: File): Promise<Upload
   return body;
 }
 
+export interface DocumentCard {
+  id: string;
+  name: string;
+  title: string;
+  author?: string;
+  pages: number;
+  chars: number;
+  status: "ready" | "partial" | "needs_ocr" | "failed";
+  warnings: string[];
+  sections: { id: string; title: string; page: number; level: number }[];
+  tables: number;
+  createdAt: string;
+}
+
+export async function uploadDocument(projectId: string, file: File): Promise<DocumentCard> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/documents`, {
+    method: "POST",
+    body: form,
+  });
+  const body = (await res.json().catch(() => null)) as (DocumentCard & { error?: string }) | null;
+  if (!res.ok || !body?.id) throw new Error(body?.error ?? `PDF upload failed (${res.status})`);
+  return body;
+}
+
 export interface PatchResult {
   applied: boolean;
   diagnostics: Diagnostic[];
@@ -105,6 +131,22 @@ export async function patchSlide(
   const body = (await res.json().catch(() => null)) as (PatchResult & { error?: string }) | null;
   if (typeof body?.applied !== "boolean") {
     throw new Error(body?.error ?? `patch failed (${res.status})`);
+  }
+  return body;
+}
+
+export async function setFurnitureRequest(
+  projectId: string,
+  furniture: DeckFurniture | null,
+): Promise<PatchResult> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/furniture`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ furniture }),
+  });
+  const body = (await res.json().catch(() => null)) as (PatchResult & { error?: string }) | null;
+  if (typeof body?.applied !== "boolean") {
+    throw new Error(body?.error ?? `furniture update failed (${res.status})`);
   }
   return body;
 }
@@ -136,6 +178,7 @@ export interface ProjectPayload {
   manifest: Deck;
   slideDocs: SlideDoc[];
   assets: string[];
+  documents?: DocumentCard[];
   patchCount: number;
   canUndo: boolean;
   canRedo: boolean;

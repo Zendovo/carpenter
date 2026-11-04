@@ -1,11 +1,12 @@
 import { Hono } from "hono";
-import { checkDeck, type Deck, type Slide } from "@pptthing/dialect";
+import { checkDeck, type Deck, type DeckFurniture, type Slide } from "@pptthing/dialect";
 import {
   adoptProject,
   createProject,
   getProject,
   listProjects,
   projectPayload,
+  trySetFurniture,
   trySetTheme,
   type ProjectAsset,
 } from "../state/store.js";
@@ -119,6 +120,24 @@ projectRoutes.post("/projects/:id/theme", async (c) => {
     return c.json({ error: "body must be {theme: Theme}" }, 400);
   }
   const r = trySetTheme(p, body.theme);
+  return c.json({ applied: r.ok, diagnostics: r.diags }, r.ok ? 200 : 422);
+});
+
+/** Set or clear deck-wide header/footer/date/slide-number furniture. */
+projectRoutes.post("/projects/:id/furniture", async (c) => {
+  const p = getProject(c.req.param("id"));
+  if (!p) return c.json({ error: "project not found" }, 404);
+  if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
+  const body = await c.req.json<{ furniture?: unknown }>().catch(() => ({} as { furniture?: unknown }));
+  if (body.furniture === undefined) return c.json({ error: "body must be {furniture: DeckFurniture | null}" }, 400);
+  if (body.furniture !== null && (typeof body.furniture !== "object" || body.furniture === undefined)) {
+    return c.json({ error: "furniture must be an object or null" }, 400);
+  }
+  const r = trySetFurniture(
+    p,
+    body.furniture === null ? undefined : (body.furniture as DeckFurniture),
+    "user",
+  );
   return c.json({ applied: r.ok, diagnostics: r.diags }, r.ok ? 200 : 422);
 });
 

@@ -3,6 +3,7 @@ import { THEME_PRESETS } from "@pptthing/dialect";
 import { FONT_OPTIONS, fontOption } from "@pptthing/fonts";
 import { applyFonts, applyTheme, downloadDeck, importDeck, importPptx, redoDeck, undoDeck } from "../actions.js";
 import { useStore } from "../state/store.js";
+import FurnitureDialog from "./FurnitureDialog.js";
 
 export default function TopBar() {
   const title = useStore((s) => s.manifest?.title ?? "Untitled deck");
@@ -25,6 +26,7 @@ export default function TopBar() {
   const [busy, setBusy] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [furnitureOpen, setFurnitureOpen] = useState(false);
 
   useEffect(() => {
     const el = dirInput.current;
@@ -69,6 +71,17 @@ export default function TopBar() {
           }}
         >
           <span className="material-symbols-outlined">palette</span>
+        </button>
+        <button
+          className="iconbtn"
+          title="Header & footer"
+          onClick={() => {
+            setFurnitureOpen(true);
+            setThemeOpen(false);
+            setImportOpen(false);
+          }}
+        >
+          <span className="material-symbols-outlined">web_asset</span>
         </button>
         <button
           className="iconbtn"
@@ -249,6 +262,7 @@ export default function TopBar() {
           </>
         ) : null}
       </div>
+      {furnitureOpen ? <FurnitureDialog onClose={() => setFurnitureOpen(false)} /> : null}
     </header>
   );
 }

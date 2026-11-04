@@ -3,10 +3,12 @@ import {
   applyPatches, checkDeck, subschemaErrors,
   DEFAULT_LAYOUTS, DEFAULT_LAYOUT_ID, DEFAULT_THEME, deckLayouts, findLayout,
   layoutPlaceholderElements,
-  type Deck, type DeckBundle, type Diagnostic, type Layout, type PatchOp, type Slide, type SlideDoc, type Theme,
+  type Deck, type DeckBundle, type DeckFurniture, type Diagnostic, type Layout, type PatchOp, type Slide, type SlideDoc, type Theme,
 } from "@pptthing/dialect";
 import type { ProviderMessage } from "../agent/provider.js";
 import { defaultAgentModel } from "../agent/provider.js";
+import type { ProjectDocument } from "../documents/types.js";
+import { documentCard } from "../documents/types.js";
 import { loadAllProjects, saveAsset, saveProject } from "./persist.js";
 
 export interface PatchEntry {
@@ -45,6 +47,7 @@ export interface ProjectState {
   id: string;
   manifest: Deck;
   assets: Map<string, ProjectAsset>;
+  documents: Map<string, ProjectDocument>;
   visuals: Map<string, ProjectVisual>;
   patchLog: PatchEntry[];
   undoStack: Deck[];
@@ -88,11 +91,33 @@ function seedDeck(title: string): Deck {
   };
 }
 
+export function newDocumentId(p: ProjectState, name: string): string {
+  const base =
+    name
+      .replace(/\.pdf$/i, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "document";
+  let id = `doc-${base}`;
+  for (let n = 2; p.documents.has(id); n++) id = `doc-${base}-${n}`;
+  return id;
+}
+
+export function addDocument(p: ProjectState, doc: ProjectDocument): void {
+  p.documents.set(doc.id, doc);
+}
+
+export function removeDocument(p: ProjectState, docId: string): boolean {
+  return p.documents.delete(docId);
+}
+
 export function createProject(title = "Untitled deck"): ProjectState {
   const p: ProjectState = {
     id: randomUUID(),
     manifest: seedDeck(title),
     assets: new Map(),
+    documents: new Map(),
     visuals: new Map(),
     patchLog: [],
     undoStack: [],
@@ -111,6 +136,7 @@ export function adoptProject(manifest: Deck, assets: Map<string, ProjectAsset>):
     id: randomUUID(),
     manifest,
     assets,
+    documents: new Map(),
     visuals: new Map(),
     patchLog: [],
     undoStack: [],
@@ -130,6 +156,7 @@ for (const loaded of loadAllProjects()) {
     id: loaded.id,
     manifest: loaded.manifest,
     assets: loaded.assets,
+    documents: loaded.documents,
     visuals: new Map(),
     patchLog: [],
     undoStack: [],
@@ -151,6 +178,7 @@ export function projectPayload(p: ProjectState) {
     manifest: p.manifest,
     slideDocs: slideDocsOf(p),
     assets: [...p.assets.keys()],
+    documents: [...p.documents.values()].map(documentCard),
     patchCount: p.patchLog.length,
     canUndo: p.undoStack.length > 0,
     canRedo: p.redoStack.length > 0,
@@ -360,6 +388,23 @@ export function trySetTheme(p: ProjectState, theme: unknown): { ok: boolean; dia
     actor: "user",
     scope: "deck",
     ops: [{ op: "add", path: "/theme", value: theme }],
+  });
+}
+
+export function trySetFurniture(
+  p: ProjectState,
+  furniture: DeckFurniture | undefined,
+  actor: "user" | "agent" = "user",
+): { ok: boolean; diags: Diagnostic[] } {
+  const candidate = structuredClone(p.manifest);
+  if (furniture === undefined) delete candidate.furniture;
+  else candidate.furniture = furniture;
+  return commit(p, candidate, {
+    actor,
+    scope: "deck",
+    ops: furniture === undefined
+      ? [{ op: "remove", path: "/furniture" }]
+      : [{ op: "add", path: "/furniture", value: furniture }],
   });
 }
 

@@ -3,7 +3,9 @@ import {
   type Box,
   type ChartElement,
   type ChartSpec,
+  type DeckFurniture,
   type Diagnostic,
+  type FurniturePart,
   type Paragraph,
   type PatchOp,
   type Point,
@@ -22,9 +24,11 @@ import {
   patchSlide,
   redoRequest,
   reorderSlidesRequest,
+  setFurnitureRequest,
   setThemeRequest,
   undoRequest,
   uploadAsset,
+  uploadDocument,
   type ProjectPayload,
 } from "./api.js";
 import { useStore } from "./state/store.js";
@@ -109,6 +113,29 @@ export async function addImage(file: File, at?: { x: number; y: number }): Promi
     if (!r.applied) throw rejection(r);
     await refresh();
     useStore.getState().select(el.id);
+  } catch (e) {
+    report(e);
+  }
+}
+
+/**
+ * Upload a PDF as source material. It is extracted and indexed server-side;
+ * the agent sees a compact document card and uses document tools to read it.
+ */
+export async function attachDocument(file: File): Promise<void> {
+  const st = useStore.getState();
+  if (!st.projectId) return;
+  try {
+    const doc = await uploadDocument(st.projectId, file);
+    const warning = doc.warnings.length ? ` Warning: ${doc.warnings[0]}` : "";
+    useStore.getState().addChat({
+      kind: "system",
+      text:
+        `Attached PDF "${doc.title}" — ${doc.pages} pages, ${doc.chars.toLocaleString()} characters` +
+        `${doc.sections.length ? `, ${doc.sections.length} sections` : ""}` +
+        `${doc.tables ? `, ${doc.tables} table(s)` : ""}. ` +
+        `Ask me to build a deck from it, or to summarize a section.${warning}`,
+    });
   } catch (e) {
     report(e);
   }
@@ -306,6 +333,39 @@ export async function replaceParagraphs(
   await refresh();
 }
 
+/** Apply a family to every run in the selected text element. */
+export async function setTextFont(font: string | undefined): Promise<void> {
+  const st = useStore.getState();
+  if (!st.projectId || !st.selectedId) return;
+  const doc = st.slideDocs[st.activeSlide]?.doc;
+  if (!doc) return;
+  const idx = doc.elements.findIndex((el) => el.id === st.selectedId);
+  const el = idx >= 0 ? doc.elements[idx] : undefined;
+  if (!el || el.type !== "text") return;
+
+  const paragraphs = el.paragraphs.map((p) => ({
+    ...p,
+    runs: p.runs.map((r) => {
+      if (font === undefined) {
+        const rest = { ...r };
+        delete rest.font;
+        return rest;
+      }
+      return { ...r, font };
+    }),
+  }));
+
+  try {
+    const r = await patchSlide(st.projectId, doc.id, [
+      { op: "replace", path: `/elements/${idx}/paragraphs`, value: paragraphs },
+    ]);
+    if (!r.applied) throw rejection(r);
+  } catch (e) {
+    report(e);
+  }
+  await refresh();
+}
+
 /** Apply the JSON Patch repairs attached to diagnostics (the checker's own fixes). */
 export async function applyFixes(diags: Diagnostic[]): Promise<void> {
   const st = useStore.getState();
@@ -390,6 +450,35 @@ export async function applyFonts(fonts: Theme["fonts"]): Promise<void> {
   if (!st.projectId) return;
   const base = st.manifest?.theme ?? THEME_PRESETS[0]!;
   await applyTheme({ ...base, fonts });
+}
+
+/** Set deck-wide furniture and the active slide's per-slide hide list. */
+export async function applyFurniture(
+  furniture: DeckFurniture | null,
+  hide: FurniturePart[],
+): Promise<void> {
+  const st = useStore.getState();
+  if (!st.projectId) return;
+  try {
+    const r = await setFurnitureRequest(st.projectId, furniture);
+    if (!r.applied) throw rejection(r);
+    const doc = st.slideDocs[st.activeSlide]?.doc;
+    if (doc) {
+      const existing = doc.furniture !== undefined;
+      const ops: PatchOp[] = hide.length
+        ? [{ op: existing ? "replace" : "add", path: "/furniture", value: { hide } }]
+        : existing
+          ? [{ op: "remove", path: "/furniture" }]
+          : [];
+      if (ops.length > 0) {
+        const pr = await patchSlide(st.projectId, doc.id, ops);
+        if (!pr.applied) throw rejection(pr);
+      }
+    }
+    await refresh();
+  } catch (e) {
+    report(e);
+  }
 }
 
 export async function removeSlide(index: number): Promise<void> {

@@ -16,7 +16,11 @@ import esbuild from "esbuild";
 import { measureDeckHeadless } from "./headless.js";
 
 const MIME: Record<string, string> = {
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
 };
 
 function loadBundle(target: string): { bundle: DeckBundle; dir: string } {

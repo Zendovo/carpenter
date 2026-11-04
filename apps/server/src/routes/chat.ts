@@ -15,6 +15,18 @@ export function contextBlock(p: ProjectState, target?: ChatRequest["target"], me
       slides.map((s, i) => `pg${i + 1} ${s.id}(${s.elements.map((e) => e.id).join(", ")})`).join("; "),
   );
   if (p.assets.size > 0) lines.push(`assets: ${[...p.assets.keys()].join(", ")}`);
+  if (p.documents.size > 0) {
+    lines.push(
+      "documents: " +
+        [...p.documents.values()]
+          .map(
+            (doc) =>
+              `${doc.id} "${doc.title}" (${doc.totalPages} pages, ${doc.charCount} chars, ` +
+              `${doc.tables.length} table(s), ${doc.status})`,
+          )
+          .join("; "),
+    );
+  }
   if (target?.slide !== undefined) {
     const r = resolveSlide(p, target.slide);
     if (r) lines.push(`slide: ${target.slide} (id ${r.slide.id})`);

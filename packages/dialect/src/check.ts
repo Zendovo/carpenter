@@ -4,6 +4,7 @@ import schemaJson from "../schema/deck.schema.json";
 import type { Deck, Slide, Element, TextElement, ImageElement } from "./types.js";
 import { CANVAS } from "./types.js";
 import { deckLayouts, findLayout, slideLayout } from "./theme.js";
+import { furnitureElements } from "./furniture.js";
 import type { PatchOp } from "./patch.js";
 
 export type Level = "error" | "warning";
@@ -330,6 +331,39 @@ function layoutStage(bundle: DeckBundle): Diagnostic[] {
   return diags;
 }
 
+function furnitureStage(bundle: DeckBundle): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  bundle.slideDocs.forEach((sd, i) => {
+    for (const el of furnitureElements(bundle.manifest, sd.doc, i)) {
+      const { x, y, w, h } = el.box;
+      if (x < 0 || y < 0 || x + w > CANVAS.w || y + h > CANVAS.h) {
+        diags.push({
+          level: "error",
+          code: "FURNITURE_OFF_CANVAS",
+          slide: i,
+          target: el.id,
+          message: `furniture box ${JSON.stringify(el.box)} exceeds canvas ${CANVAS.w}x${CANVAS.h}`,
+          fixes: [],
+        });
+      }
+      const text = el.paragraphs.flatMap((p) => p.runs.map((r) => r.text)).join(" ");
+      const size = el.paragraphs[0]?.runs[0]?.size ?? 12;
+      const maxChars = Math.max(12, Math.floor(w / Math.max(6, size * 0.55)));
+      if (text.length > maxChars) {
+        diags.push({
+          level: "warning",
+          code: "FURNITURE_TEXT_LONG",
+          slide: i,
+          target: el.id,
+          message: `furniture text is ${text.length} chars; ${w}px at ${size}px fits about ${maxChars}`,
+          fixes: [],
+        });
+      }
+    }
+  });
+  return diags;
+}
+
 export function checkDeck(bundle: DeckBundle, opts: CheckOptions = {}): Diagnostic[] {
   const diags: Diagnostic[] = [];
   diags.push(...schemaStage(bundle));
@@ -338,6 +372,7 @@ export function checkDeck(bundle: DeckBundle, opts: CheckOptions = {}): Diagnost
   diags.push(...geometryStage(bundle, opts.overlapThreshold ?? 0.25));
   diags.push(...chartStage(bundle));
   diags.push(...shapeStage(bundle));
+  diags.push(...furnitureStage(bundle));
   if (opts.assetExists) diags.push(...assetsStage(bundle, opts.assetExists));
   const order = { error: 0, warning: 1 } as const;
   return diags.sort((a, b) => order[a.level] - order[b.level]);

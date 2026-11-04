@@ -530,6 +530,20 @@ team-level graph exploration). Start with SQLite/Postgres tables and recursive C
 - Chart data and source spreadsheets.
 - Notes and prior session summaries.
 
+#### PDF ingestion (implemented v1)
+
+PDFs are not sent to the model as raw bytes. The server validates and stores the
+original PDF, extracts page text and metadata with `unpdf`, detects scanned pages,
+builds a section outline, and chunks the text with page anchors. The agent receives a
+compact document card plus document tools: `list_documents`, `read_document_outline`,
+`search_document`, `read_document_pages`, `list_document_tables`,
+`read_document_table`, and `search_document_tables`. Search is deterministic
+BM25-style retrieval over page/section chunks; an embedding index can replace it behind
+the same tool contract later. Simple tables are reconstructed from text-item
+coordinates with a confidence flag; complex/image-only tables are not guessed.
+Scanned pages are flagged and `needs_ocr` documents are not invented from; OCR is the
+next extension. The original PDF is retained for provenance and browser viewing.
+
 #### Asset card (minimum metadata)
 
 `asset_id`, `project_id`, `kind`, `uri`, `mime`, `width/height`, `hash`, `caption`,
@@ -913,6 +927,29 @@ flagship quality; **P2** = later differentiation.
   *Acceptance:* search can include/exclude the shared library.
 - **RAG-20 (P2) — Multimodal embeddings.** Optional image-vector search.
   *Acceptance:* visual similarity query returns expected assets.
+- **RAG-21 (P0) — PDF ingestion.** Upload a PDF, validate it, store the original,
+  extract page text and metadata, and persist the index.
+  *Acceptance:* a 4-page fixture yields 4 pages, a title, an abstract, and >0 chunks.
+- **RAG-22 (P0) — Page/section chunks.** Chunk extracted text with page anchors and
+  nearest section headings; retain the original page text for range reads.
+  *Acceptance:* search results always include a page; outline sections include pages.
+- **RAG-23 (P0) — Document tools.** `list_documents`, `read_document_outline`,
+  `search_document`, `read_document_pages` are available to the agent and listed in
+  the project context.
+  *Acceptance:* a live agent can answer a paper question using only these tools and
+  cite a page.
+- **RAG-24 (P0) — Scanned detection.** Detect image-only pages, mark the document
+  `partial`/`needs_ocr`, and never fabricate text for them.
+  *Acceptance:* OCR warnings appear in the card and outline; the prompt tells the agent
+  to report missing text.
+- **RAG-25 (P1) — PDF citations.** Search/page results are page-anchored and marked as
+  untrusted source text; slide notes carry source pages.
+  *Acceptance:* tool output includes `p.N`; prompt requires page citations for factual
+  claims.
+- **RAG-26 (P1) — PDF tables.** Reconstruct simple tables from text-item coordinates,
+  persist headers/rows/caption/confidence, and expose list/read/search table tools.
+  *Acceptance:* a fixture table yields the expected headers and numeric rows; two-column
+  prose is not misclassified; the agent can cite `Table 1, p.N`.
 
 ### 6.6 Sessions and state (SES)
 

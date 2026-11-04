@@ -3,6 +3,7 @@ import {
   DEFAULT_LAYOUT_ID,
   DEFAULT_THEME,
   effectiveBackground,
+  furnitureElements,
   isDarkColor,
   type ChartElement,
   type DeckBundle,
@@ -43,6 +44,7 @@ const EXT: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/gif": "gif",
+  "image/svg+xml": "svg",
 };
 
 const XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
@@ -101,7 +103,8 @@ function runXml(r: Run, theme: Theme, slot?: SlotStyle): string {
     size !== undefined ? ` sz="${cpt(size)}"` : "",
   ].join("");
   const fill = color ? `<a:solidFill>${fillXml(color, theme)}</a:solidFill>` : "";
-  const latin = `<a:latin typeface="${font === "major" ? "+mj-lt" : "+mn-lt"}"/>`;
+  const typeface = font === "major" ? "+mj-lt" : !font || font === "minor" ? "+mn-lt" : font;
+  const latin = `<a:latin typeface="${esc(typeface)}"/>`;
   return `<a:r><a:rPr lang="en-US"${attrs}>${fill}${latin}</a:rPr><a:t>${esc(r.text)}</a:t></a:r>`;
 }
 
@@ -219,7 +222,7 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
   const notesRels: string[] = [];
   const chartParts: { el: ChartElement; index: number; dark: boolean; bg: string }[] = [];
 
-  bundle.slideDocs.forEach((sd) => {
+  bundle.slideDocs.forEach((sd, slideIdx) => {
     const slide = sd.doc;
     const layoutIdx = layoutIndex(slide);
     const layout = layouts[layoutIdx];
@@ -257,6 +260,9 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
       if (!rId) return "";
       return picXml(el, shapeId++, rId, asset!, slotFor(el.slot));
     }).join("");
+    const furniture = furnitureElements(bundle.manifest, slide, slideIdx)
+      .map((el) => textSp(el, shapeId++, theme))
+      .join("");
 
     let hasNotes = false;
     if (slide.notes && slide.notes.trim()) {
@@ -273,7 +279,7 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
     const cSldName = slide.name ? ` name="${esc(slide.name)}"` : "";
     const sld = `${XML}<p:sld ${P}><p:cSld${cSldName}>${bg}<p:spTree>` +
       `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>` +
-      shapes +
+      shapes + furniture +
       `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transitionXml(slide.transition)}</p:sld>`;
 
     slideXmls.push(sld);
@@ -351,6 +357,7 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
     `<Default Extension="jpg" ContentType="image/jpeg"/>` +
     `<Default Extension="jpeg" ContentType="image/jpeg"/>` +
     `<Default Extension="gif" ContentType="image/gif"/>` +
+    `<Default Extension="svg" ContentType="image/svg+xml"/>` +
     `<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>` +
     overrides.map((o) => { const [pn, ct] = o.split("|") as [string, string]; return `<Override PartName="${pn}" ContentType="${ct}"/>`; }).join("") +
     `</Types>`);

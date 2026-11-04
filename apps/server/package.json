@@ -15,6 +15,8 @@
     "@pptthing/writer": "*",
     "fast-xml-parser": "^5.11.2",
     "fflate": "^0.8.3",
-    "hono": "^4.6.14"
+    "hono": "^4.6.14",
+    "sharp": "^0.35.5",
+    "unpdf": "^1.9.1"
   }
 }

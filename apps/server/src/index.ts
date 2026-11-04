@@ -10,6 +10,7 @@ import { opRoutes } from "./routes/ops.js";
 import { chatRoutes } from "./routes/chat.js";
 import { measureRoutes } from "./routes/measure.js";
 import { assetRoutes } from "./routes/assets.js";
+import { documentRoutes } from "./routes/documents.js";
 
 /** Minimal .env loader (repo root); real env always wins. */
 function loadDotEnv(): void {
@@ -35,6 +36,7 @@ api.route("/", opRoutes);
 api.route("/", chatRoutes);
 api.route("/", measureRoutes);
 api.route("/", assetRoutes);
+api.route("/", documentRoutes);
 
 const app = new Hono();
 app.use(logger());
