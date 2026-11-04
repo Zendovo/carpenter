@@ -84,11 +84,10 @@ finish reason and tool-call count.
 - Claude/Haiku models use the Anthropic Messages protocol; Muse/GPT use
   Responses; the other recommended models use Chat Completions. All five were
   verified with tool-call round trips.
-- **Provider implementation** defaults to LangChain (`@langchain/openai` /
+- **Provider implementation** uses LangChain (`@langchain/openai` /
   `@langchain/anthropic`). It keeps the same loop, tools, SSE events and deck
   store, but normalizes model messages, tool calls, reasoning and token usage.
   All five recommended models were verified with live tool-call probes. Set
-  `AGENT_PROVIDER_IMPL=legacy` to roll back to the original adapters, or
   `AGENT_LANGCHAIN_STREAM_USAGE=off` if a gateway rejects streamed usage
   metadata.
 

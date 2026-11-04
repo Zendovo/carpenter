@@ -226,17 +226,15 @@ test("langchain: maps an incomplete Responses output to finishReason length", as
   assert.equal(result.finishReason, "length");
 });
 
-test("provider factory: LangChain is the default and legacy is an explicit rollback", () => {
+test("provider factory: selects the LangChain adapter for every protocol", () => {
   const previous = {
     provider: process.env.AGENT_PROVIDER,
-    impl: process.env.AGENT_PROVIDER_IMPL,
     key: process.env.OPENCODE_API_KEY,
     agentKey: process.env.AGENT_API_KEY,
     model: process.env.AGENT_MODEL,
     home: process.env.PPTTHING_HOME,
   };
   process.env.AGENT_PROVIDER = "opencode";
-  delete process.env.AGENT_PROVIDER_IMPL;
   process.env.OPENCODE_API_KEY = "test-key";
   process.env.AGENT_MODEL = "muse-spark-1.3-contributor";
   process.env.PPTTHING_HOME = "/tmp/pptthing-langchain-provider-test";
@@ -248,13 +246,11 @@ test("provider factory: LangChain is the default and legacy is an explicit rollb
     const claude = getProvider("session-1", "claude-haiku-5-5");
     assert.ok(claude instanceof LangChainProvider);
 
-    process.env.AGENT_PROVIDER_IMPL = "legacy";
-    const legacy = getProvider("session-1", "muse-spark-1.3-contributor");
-    assert.ok(!(legacy instanceof LangChainProvider));
+    const chat = getProvider("session-1", "deepseek-v4.1-flash");
+    assert.ok(chat instanceof LangChainProvider);
   } finally {
     for (const [key, value] of Object.entries({
       AGENT_PROVIDER: previous.provider,
-      AGENT_PROVIDER_IMPL: previous.impl,
       OPENCODE_API_KEY: previous.key,
       AGENT_API_KEY: previous.agentKey,
       AGENT_MODEL: previous.model,

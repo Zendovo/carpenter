@@ -1,9 +1,9 @@
 # Agent context, memory & knowledge architecture — functional spec
 
 **Status:** proposal. The Option A LangChain model-layer adapter is implemented
-and is the default as of 2026-11-04; `AGENT_PROVIDER_IMPL=legacy` rolls back.
+and is the only model I/O path as of 2026-11-05; the legacy adapters were removed.
 The context engine, compaction, memory, retrieval and graph remain unimplemented.
-**Date:** 2026-11-04
+**Date:** 2026-11-05
 **Scope:** `apps/server` agent runtime, project/session state, asset library, notes/RAG/knowledge graph, and the supporting UI in `apps/web`.
 **Audience:** product + engineering.
 
@@ -1250,8 +1250,8 @@ Rollout rules:
 **Decision:** treat the provider layer and the runtime as separate decisions.
 
 - **Provider layer:** the LangChain model adapter is implemented behind the existing
-  `AgentProvider` interface and is the default. `AGENT_PROVIDER_IMPL=legacy` rolls back.
-  This removed the hand-written protocol code from the default path.
+  `AgentProvider` interface and is the only implementation. The hand-written protocol
+  adapters have been removed.
 - **Runtime:** keep the custom loop as the default. A LangGraph-first runtime is a
   legitimate option, but only after a bounded spike proves parity; do not adopt it
   merely because the provider files are numerous.
@@ -1549,8 +1549,7 @@ the context engine is still the long pole.
 ### 20.2 Option A — LangChain model layer first
 
 **Implementation status:** the adapter is in
-`apps/server/src/agent/langchain.ts` and is now the default. `AGENT_PROVIDER_IMPL=legacy`
-rolls back to the original adapters. Parity tests are in
+`apps/server/src/agent/langchain.ts` and is the only provider path. Parity tests are in
 `apps/server/test/langchain-provider.test.ts`; all five recommended models were also
 probed live for text, tool calls, tool-result round-trips, images, and usage.
 
@@ -1610,10 +1609,9 @@ Model factory:
 - Shadow mode: run old and new adapters on the same prompts and diff normalized results
   for a week before switching the default.
 
-**Rollout:** `AGENT_PROVIDER_IMPL=langchain|legacy` (global, not per model). The
-LangChain path is now the default; all five recommended models passed live text,
-tool-call, tool-result, image, and usage probes. Keep the legacy files as a rollback
-until one release of production telemetry, then delete them.
+**Rollout:** the LangChain path is the only provider path. All five recommended models
+passed live text, tool-call, tool-result, image, and usage probes, and the legacy
+adapter files were removed.
 
 ### 20.3 Option B — LangGraph runtime first
 

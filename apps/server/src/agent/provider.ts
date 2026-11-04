@@ -61,9 +61,6 @@ import { join } from "node:path";
 import { resolveConnection } from "../state/model-settings.js";
 import { DemoProvider } from "./demo.js";
 import { createLangChainProvider, type LangChainProtocol } from "./langchain.js";
-import { OpenAICompatProvider } from "./openai.js";
-import { OpenAIResponsesProvider } from "./responses.js";
-import { AnthropicCompatProvider } from "./anthropic.js";
 
 export const DEFAULT_MODEL = "muse-spark-1.3-contributor";
 
@@ -136,43 +133,21 @@ export function defaultAgentModel(): string {
   return process.env.AGENT_MODEL?.trim() || DEFAULT_MODEL;
 }
 
-function providerImplementation(): "legacy" | "langchain" {
-  return process.env.AGENT_PROVIDER_IMPL?.trim().toLowerCase() === "legacy"
-    ? "legacy"
-    : "langchain";
-}
-
 function protocolForModel(model: string): LangChainProtocol {
   // Claude models on the Go gateway accept only the Anthropic Messages protocol.
   if (/^claude-/i.test(model)) return "anthropic";
   return RESPONSES_MODELS.has(model) ? "responses" : "openai";
 }
 
-function makeProvider(opts: { baseUrl?: string; apiKey: string; model: string; sessionKey?: string }): AgentProvider {
-  const common = {
-    baseUrl: opts.baseUrl,
-    apiKey: opts.apiKey,
-    model: opts.model,
-    sessionId: opts.sessionKey,
-    userAgent: "pptthing/0.1.0",
-  };
-  return RESPONSES_MODELS.has(opts.model) ? new OpenAIResponsesProvider(common) : new OpenAICompatProvider(common);
-}
-
 function makeProviderForModel(opts: { baseUrl?: string; apiKey: string; model: string; sessionKey?: string }): AgentProvider {
-  const common = {
+  return createLangChainProvider({
     baseUrl: opts.baseUrl,
     apiKey: opts.apiKey,
     model: opts.model,
     sessionId: opts.sessionKey,
     userAgent: "pptthing/0.1.0",
-  };
-  if (providerImplementation() === "langchain") {
-    return createLangChainProvider({ ...common, protocol: protocolForModel(opts.model) });
-  }
-  // Claude models on the Go gateway accept only the Anthropic Messages protocol.
-  if (/^claude-/i.test(opts.model)) return new AnthropicCompatProvider(common);
-  return makeProvider(opts);
+    protocol: protocolForModel(opts.model),
+  });
 }
 
 /**
