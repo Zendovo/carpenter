@@ -219,7 +219,7 @@ export async function runAgent(opts: RunOpts): Promise<void> {
     dropEphemeralVisual();
     log(
       `round=${i + 1} finish=${res.finishReason ?? "?"} tools=${res.toolCalls?.length ?? 0} ` +
-        `text=${res.text?.length ?? 0} toolCount=${toolCalls}`,
+        `text=${res.text?.length ?? 0} toolCount=${toolCalls} tokens=${res.usage?.totalTokens ?? "?"}`,
     );
 
     // The output limit can cut a response off before a tool call is complete.

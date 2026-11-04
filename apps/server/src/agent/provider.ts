@@ -34,11 +34,21 @@ export interface ProviderStreamOpts {
 
 export type FinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "error" | "other";
 
+export interface ProviderUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  /** Tokens served from a provider prompt cache, when reported. */
+  cacheReadTokens?: number;
+}
+
 export interface ProviderResponse {
   text?: string;
   toolCalls?: ToolCall[];
   /** Why the provider stopped this turn, when it reports it. */
   finishReason?: FinishReason;
+  /** Token usage for this call, when the provider reports it. */
+  usage?: ProviderUsage;
 }
 
 export interface AgentProvider {
@@ -50,6 +60,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveConnection } from "../state/model-settings.js";
 import { DemoProvider } from "./demo.js";
+import { createLangChainProvider, type LangChainProtocol } from "./langchain.js";
 import { OpenAICompatProvider } from "./openai.js";
 import { OpenAIResponsesProvider } from "./responses.js";
 import { AnthropicCompatProvider } from "./anthropic.js";
@@ -125,6 +136,18 @@ export function defaultAgentModel(): string {
   return process.env.AGENT_MODEL?.trim() || DEFAULT_MODEL;
 }
 
+function providerImplementation(): "legacy" | "langchain" {
+  return process.env.AGENT_PROVIDER_IMPL?.trim().toLowerCase() === "legacy"
+    ? "legacy"
+    : "langchain";
+}
+
+function protocolForModel(model: string): LangChainProtocol {
+  // Claude models on the Go gateway accept only the Anthropic Messages protocol.
+  if (/^claude-/i.test(model)) return "anthropic";
+  return RESPONSES_MODELS.has(model) ? "responses" : "openai";
+}
+
 function makeProvider(opts: { baseUrl?: string; apiKey: string; model: string; sessionKey?: string }): AgentProvider {
   const common = {
     baseUrl: opts.baseUrl,
@@ -144,6 +167,9 @@ function makeProviderForModel(opts: { baseUrl?: string; apiKey: string; model: s
     sessionId: opts.sessionKey,
     userAgent: "pptthing/0.1.0",
   };
+  if (providerImplementation() === "langchain") {
+    return createLangChainProvider({ ...common, protocol: protocolForModel(opts.model) });
+  }
   // Claude models on the Go gateway accept only the Anthropic Messages protocol.
   if (/^claude-/i.test(opts.model)) return new AnthropicCompatProvider(common);
   return makeProvider(opts);
