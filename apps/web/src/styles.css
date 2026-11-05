@@ -2161,7 +2161,11 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.notesbar.open .notespreview {
+  display: none;
+}
 .notesstatus {
+  margin-left: auto;
   color: var(--faint);
   font-family: var(--font-mono);
   font-size: 9px;
