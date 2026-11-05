@@ -50,30 +50,32 @@ export default function SpeakerNotes() {
         </span>
         <span className="material-symbols-outlined chev">expand_more</span>
       </button>
-      {open ? (
-        <div className="notesbody">
-          <textarea
-            className="notesarea"
-            value={text}
-            maxLength={10000}
-            placeholder="What should the presenter say on this slide?"
-            onChange={(e) => setText(e.target.value)}
-            onBlur={() => void save()}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                e.preventDefault();
-                void save();
-              }
-            }}
-          />
-          <div className="notesfoot">
-            <span>{text.length.toLocaleString()} / 10,000</span>
-            <button className="mini" onClick={() => void save()} disabled={!dirty || saving}>
-              {saving ? "Saving…" : "Save notes"}
-            </button>
+      <div className={`notesbodywrap ${open ? "open" : ""}`} aria-hidden={!open}>
+        <div className="notesbodyclip">
+          <div className="notesbody">
+            <textarea
+              className="notesarea"
+              value={text}
+              maxLength={10000}
+              placeholder="What should the presenter say on this slide?"
+              onChange={(e) => setText(e.target.value)}
+              onBlur={() => void save()}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void save();
+                }
+              }}
+            />
+            <div className="notesfoot">
+              <span>{text.length.toLocaleString()} / 10,000</span>
+              <button className="mini" onClick={() => void save()} disabled={!dirty || saving}>
+                {saving ? "Saving…" : "Save notes"}
+              </button>
+            </div>
           </div>
         </div>
-      ) : null}
+      </div>
     </section>
   );
 }

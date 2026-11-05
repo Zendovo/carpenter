@@ -523,7 +523,7 @@ button {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 56px 20px 18px;
+  padding: 56px 20px 0;
   background-color: var(--bg);
   background-image: radial-gradient(#22242b 1.2px, transparent 1.2px);
   background-size: 24px 24px;
@@ -2114,28 +2114,33 @@ button {
   width: min(560px, 100%);
 }
 .notesbar {
-  width: min(100%, 1040px);
-  margin: 10px auto 0;
+  position: relative;
+  z-index: 20;
+  width: calc(100% + 40px);
+  margin: 0 -20px;
   flex: none;
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--outline-variant);
-  background: rgba(18, 19, 24, 0.88);
+  border-top: 1px solid var(--outline-variant);
+  background: var(--surface-low);
+  box-shadow: 0 -18px 44px rgba(0, 0, 0, 0.34);
 }
 .notesbarhead {
   width: 100%;
-  height: 34px;
+  height: 38px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 11px;
+  padding: 0 20px;
   border: 0;
   background: transparent;
   color: var(--muted);
   text-align: left;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 .notesbarhead:hover {
   background: var(--surface-container);
+}
+.notesbar.open .notesbarhead {
+  box-shadow: inset 0 -1px 0 var(--outline-variant);
 }
 .notesbarhead .material-symbols-outlined {
   font-size: 15px;
@@ -2164,14 +2169,44 @@ button {
 }
 .notesbarhead .chev {
   font-size: 16px;
-  transition: transform 0.15s ease;
+  transition: transform 0.2s ease;
 }
 .notesbar.open .notesbarhead .chev {
   transform: rotate(180deg);
 }
+.notesbodywrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.22, 0.8, 0.2, 1),
+    visibility 0s linear 0.28s;
+}
+.notesbodywrap.open {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 0.28s cubic-bezier(0.22, 0.8, 0.2, 1);
+}
+.notesbodyclip {
+  min-height: 0;
+  overflow: hidden;
+}
 .notesbody {
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--outline-variant);
+  width: min(100%, 1200px);
+  margin: 0 auto;
+  padding: 10px 20px 14px;
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 0.14s ease,
+    transform 0.28s cubic-bezier(0.22, 0.8, 0.2, 1);
+}
+.notesbodywrap.open .notesbody {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.18s ease 60ms,
+    transform 0.28s cubic-bezier(0.22, 0.8, 0.2, 1);
 }
 .notesarea {
   width: 100%;
