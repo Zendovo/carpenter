@@ -407,6 +407,15 @@ button {
   font-size: 10px;
   color: var(--muted);
 }
+.thumbnote {
+  margin-left: auto;
+  color: var(--muted);
+  flex: none;
+  display: inline-flex;
+}
+.thumbnote .material-symbols-outlined {
+  font-size: 13px;
+}
 .thumblabel .tname {
   font-family: var(--font-body);
   font-size: 10px;
@@ -2103,6 +2112,26 @@ button {
 }
 .furniturepanel {
   width: min(560px, 100%);
+}
+.notespanel {
+  width: min(560px, 100%);
+}
+.notesarea {
+  width: 100%;
+  min-height: 220px;
+  padding: 10px;
+  resize: vertical;
+  border-radius: 8px;
+  border: 1px solid rgba(38, 40, 50, 0.9);
+  background: var(--surface-lowest);
+  color: var(--on-surface);
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 1.55;
+  outline: none;
+}
+.notesarea:focus {
+  border-color: var(--outline);
 }
 .furniturebody {
   max-height: min(68vh, 560px);

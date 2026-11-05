@@ -176,6 +176,11 @@ export default function SlideRail() {
                   {slideTitle(sd.doc)}
                 </span>
               )}
+              {sd.doc.notes?.trim() ? (
+                <span className="thumbnote" title="Has speaker notes">
+                  <span className="material-symbols-outlined">sticky_note_2</span>
+                </span>
+              ) : null}
             </div>
             <Thumb idx={i} doc={sd.doc} />
             <button

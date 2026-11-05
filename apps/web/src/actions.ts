@@ -248,6 +248,28 @@ export async function addShape(
   }
 }
 
+/** Set or clear the active slide's speaker notes. */
+export async function setSpeakerNotes(text: string): Promise<void> {
+  const st = useStore.getState();
+  if (!st.projectId) return;
+  const doc = st.slideDocs[st.activeSlide]?.doc;
+  if (!doc) return;
+  const notes = text.trim().slice(0, 10000);
+  const ops: PatchOp[] = notes
+    ? [{ op: doc.notes ? "replace" : "add", path: "/notes", value: notes }]
+    : doc.notes
+      ? [{ op: "remove", path: "/notes" }]
+      : [];
+  if (ops.length === 0) return;
+  try {
+    const r = await patchSlide(st.projectId, doc.id, ops);
+    if (!r.applied) throw rejection(r);
+    useStore.getState().applySlidePatch(doc.id, ops);
+  } catch (e) {
+    report(e);
+  }
+}
+
 /** Set (or clear) the current slide's transition. */
 export async function setTransition(transition: Transition | null): Promise<void> {
   const st = useStore.getState();
