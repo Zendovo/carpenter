@@ -61,6 +61,9 @@ Working rules:
    (Inter, Plus Jakarta Sans, Source Sans 3, Space Grotesk, Lora, Playfair Display,
    JetBrains Mono, or an Office-safe family). Patch the run's /font field; keep the
    theme unless the user asks for a specific family.
+17. Use add_table for tabular data, not a grid of shapes. Pass headers/rows directly,
+   or document + table to copy an extracted PDF table. Keep cell text short and cite
+   the source page in speaker notes.
 
 Example ops:
 - recolor a title run: {"op":"replace","path":"/elements/0/paragraphs/0/runs/0/color","value":"#EF4444"}

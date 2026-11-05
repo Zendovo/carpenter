@@ -452,6 +452,38 @@ test("writer: header, footer, date and slide numbers export as slide text boxes"
   assert.match(xml, /2 \/ 2/);
 });
 
+test("writer: tables export as native DrawingML tables", () => {
+  const slide: Slide = {
+    id: "s1",
+    elements: [
+      {
+        id: "s1.table",
+        type: "table",
+        box: { x: 80, y: 160, w: 800, h: 240 },
+        columns: [2, 1, 1],
+        rowHeights: [1, 1, 1],
+        header: true,
+        rows: [
+          [{ text: "Model" }, { text: "nDCG" }, { text: "Memory" }],
+          [{ text: "Sparse" }, { text: "42.1" }, { text: "38%" }],
+          [{ text: "Dense" }, { text: "37.4" }, { text: "61%" }],
+        ],
+      },
+    ],
+  };
+  const parts = partsOf(
+    { manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] },
+    new Map(),
+  );
+  const xml = parts["ppt/slides/slide1.xml"]!;
+  assert.match(xml, /<a:graphicData uri="http:\/\/schemas\.openxmlformats\.org\/drawingml\/2006\/table">/);
+  assert.match(xml, /<a:tbl>/);
+  assert.match(xml, /<a:gridCol w="/);
+  assert.match(xml, /<a:t>Model<\/a:t>/);
+  assert.match(xml, /<a:t>42\.1<\/a:t>/);
+  assert.match(xml, /firstRow="1"/);
+});
+
 test("writer: SVG assets are written as native media with the SVG content type", () => {
   const svg = new TextEncoder().encode(
     '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#2563eb"/></svg>',

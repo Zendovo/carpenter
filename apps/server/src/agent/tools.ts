@@ -9,6 +9,7 @@ import type {
   ShapeElement,
   ShapeKind,
   Slide,
+  TableElement,
   Transition,
 } from "@carpenter/dialect";
 import { checkDeck, deckLayouts, findLayout } from "@carpenter/dialect";
@@ -191,6 +192,26 @@ export function toolSpecs(): ToolSpec[] {
           box: { type: "object", description: "optional {x,y,w,h}; defaults to a centred 960×460 box" },
         },
         required: ["slide", "chart"],
+      },
+    },
+    {
+      name: "add_table",
+      description:
+        "Add a native, editable table to a slide. Use this for tabular data instead of drawing shapes. " +
+        "You can pass headers/rows directly, or document + table to copy an extracted PDF table. Cite the source page in slide notes.",
+      parameters: {
+        type: "object",
+        properties: {
+          slide: slideRef,
+          headers: { type: "array", items: { type: "string" }, description: "optional header cells" },
+          rows: { type: "array", items: { type: "array", items: { type: "string" } }, description: "body rows" },
+          document: { type: "string", description: "optional document id; use with table" },
+          table: { type: "string", description: "optional extracted table id; use with document" },
+          box: { type: "object", description: "optional {x,y,w,h}; defaults to a centred 1040×420 box" },
+          columns: { type: "array", items: { type: "number" }, description: "optional relative column widths" },
+          header: { type: "boolean", description: "treat the first row as a header (default true)" },
+        },
+        required: ["slide"],
       },
     },
     {
@@ -591,6 +612,68 @@ export async function executeTool(
         return {
           ok: true,
           summary: `ADDED ${el.chart.kind} chart '${id}' to ${target.slide.id}. It exports as a native PowerPoint chart.${diagNote(r.diags)}`,
+        };
+      }
+
+      case "add_table": {
+        const target = resolveSlide(p, asRef(args.slide));
+        if (!target) return { ok: false, summary: `slide not found: ${JSON.stringify(args.slide)}` };
+
+        let headers: string[] = [];
+        let body: string[][] = [];
+        if (typeof args.document === "string" && typeof args.table === "string") {
+          const doc = resolveDocument(p, args.document);
+          const table = resolveTable(doc, args.table);
+          headers = table.headers;
+          body = table.rows.map((row) => [...row]);
+        } else if (Array.isArray(args.rows)) {
+          body = args.rows.map((row) =>
+            Array.isArray(row) ? row.map((cell) => String(cell ?? "")) : [],
+          );
+        } else {
+          return {
+            ok: false,
+            summary: "BAD_ARGS: provide rows, or document + table from an extracted PDF table",
+          };
+        }
+        if (Array.isArray(args.headers)) headers = args.headers.map((cell) => String(cell ?? ""));
+
+        const all = headers.length > 0 ? [headers, ...body] : body;
+        if (all.length === 0) return { ok: false, summary: "BAD_ARGS: table needs at least one row" };
+        const columns = Math.max(1, ...all.map((row) => row.length));
+        const rows = all.map((row) =>
+          Array.from({ length: columns }, (_, i) => ({ text: String(row[i] ?? "") })),
+        );
+
+        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        let id = "table-1";
+        for (let n = 2; used.has(id); n++) id = `table-${n}`;
+
+        const box =
+          typeof args.box === "object" && args.box !== null
+            ? (args.box as Box)
+            : { x: 120, y: 150, w: 1040, h: 420 };
+        const suppliedColumns = Array.isArray(args.columns)
+          ? args.columns.map(Number).filter((n) => Number.isFinite(n) && n > 0)
+          : [];
+        const el: TableElement = {
+          id,
+          type: "table",
+          role: "table",
+          box,
+          rows,
+          header: args.header !== false,
+          ...(suppliedColumns.length === columns ? { columns: suppliedColumns } : {}),
+          ...(headers.length > 0 ? { alt: headers.join(" / ") } : {}),
+        };
+        const ops: PatchOp[] = [{ op: "add", path: "/elements/-", value: el }];
+        const r = tryApplyPatch(p, target.slide.id, ops, "agent");
+        await emit({ type: "diagnostics", items: r.diags });
+        if (!r.ok) return { ok: false, summary: `REJECTED by checker — fix and retry:\n${errorsJson(r.diags)}` };
+        await emit({ type: "patch_applied", scope: "slide", slideId: target.slide.id, ops, actor: "agent" });
+        return {
+          ok: true,
+          summary: `ADDED table '${id}' to ${target.slide.id} (${rows.length}×${columns}). It exports as a native PowerPoint table.${diagNote(r.diags)}`,
         };
       }
 

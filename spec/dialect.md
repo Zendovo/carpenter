@@ -7,7 +7,7 @@ Everything here is designed around one principle: **correctness is enforced by c
 
 ## 1. Goals / Non-goals (v1)
 
-**Goals:** background (color/image) · text boxes (titles, paragraphs, bullets) · images (PNG/JPEG/GIF/SVG) · native shapes/lines/connectors/freeforms · charts (column/bar/line/area/pie/doughnut) · themes (12-slot colors + fonts) · layouts with placeholders · deck header/footer/date/page-number furniture · slide transitions · speaker notes · deterministic rendering · checker with agent-actionable diagnostics · pptx export.
+**Goals:** background (color/image) · text boxes (titles, paragraphs, bullets) · images (PNG/JPEG/GIF/SVG) · native shapes/lines/connectors/freeforms · charts (column/bar/line/area/pie/doughnut) · native tables · themes (12-slot colors + fonts) · layouts with placeholders · deck header/footer/date/page-number furniture · slide transitions · speaker notes · deterministic rendering · checker with agent-actionable diagnostics · pptx export.
 
 **Non-goals (deferred):** animation timelines/keyframes, tables, multi-canvas sizes, autofit/shrink, shape rotation/grouping/boolean ops, SmartArt, chart types beyond the six v1 kinds, arbitrary theme/layout import and theme authoring UI, presenter notes view.
 
@@ -165,7 +165,30 @@ theme (12 color slots + major/minor fonts)
 - Stroke width is px (writer rounds to EMU). `dash` maps to `solid` / `dash` / `sysDot`.
 - Shapes are decorative in v1 (no text body); use a text element for labels.
 
-### 4.5 Background (slide-level)
+### 4.5 `table`
+
+```jsonc
+{
+  "id": "s3.results", "type": "table",
+  "box": { "x": 80, "y": 160, "w": 1120, "h": 420 },
+  "columns": [2, 1, 1],              // relative weights; equal when omitted
+  "rowHeights": [1, 1, 1, 1, 1],     // relative weights; equal when omitted
+  "header": true,
+  "rows": [
+    [{ "text": "Model" }, { "text": "nDCG" }, { "text": "Memory" }],
+    [{ "text": "Sparse-1B" }, { "text": "42.1" }, { "text": "38%" }]
+  ],
+  "style": { "headerFill": "accent1", "headerColor": "lt1", "borderColor": "dk2" }
+}
+```
+
+- Cells are simple text with optional `bold`, `italic`, `color`, `fill`, `size`, `font`, `align`, `vAlign`. Rich paragraphs in cells are not in v1.
+- `columns` and `rowHeights` are relative weights normalized to `box.w` / `box.h`; equal weights are the default.
+- Every row must have the same cell count. Cell text overflow is a measured warning, not a silent resize.
+- Tables export as native DrawingML `a:tbl` inside `p:graphicFrame` and remain editable in PowerPoint/Keynote.
+- The agent tool `add_table` accepts `headers` + `rows`, or `document` + `table` to copy an extracted PDF table.
+
+### 4.6 Background (slide-level)
 
 ```jsonc
 "bg": { "color": "#0F172A" }                       // solid
@@ -174,7 +197,7 @@ theme (12 color slots + major/minor fonts)
 
 Absent `bg` → layout background → manifest `defaultBackground` → theme `lt1`. Renderer and writer implement identical semantics. **Both always resolve the effective background** — the exporter writes an explicit `p:bg` (`bg1` for the theme default) so viewers that ignore the master background (e.g. Keynote) still show the right color, and theme switches still recolor it.
 
-### 4.6 Notes
+### 4.7 Notes
 
 `"notes": "string"` on a slide → notesSlide part. Plain text, no runs, v1.
 
@@ -229,7 +252,10 @@ Output is a uniform diagnostic:
 | `CHART_DATA_MISMATCH` | 2 | error | series values ≠ category count |
 | `CHART_MULTI_SERIES` | 2 | warning | pie/doughnut ignores series after the first |
 | `SHAPE_POINTS` | 2 | error | polyline/scribble has fewer than two points |
+| `TABLE_EMPTY` | 2 | error | table has no rows |
+| `TABLE_SHAPE` | 2 | error | uneven rows, or column/row weights do not match |
 | `TEXT_OVERFLOW` | 3 | error | measured text exceeds box |
+| `TABLE_CELL_OVERFLOW` | 3 | warning | measured table cell text exceeds its cell |
 | `GEOM_OVERLAP` | 2 | warning | element pairs intersect (advisory — overlap is often intentional) |
 | `IMAGE_ASPECT` | 3 | warning | `fit:"fill"` distorts aspect ratio >5% |
 | `CONTRAST_LOW` | 3 | warning | text color vs. background beneath < 4.5:1 |
@@ -269,6 +295,8 @@ Output is a uniform diagnostic:
 | shape preset | `p:sp` + `a:prstGeom prst="rect|roundRect|ellipse|triangle|diamond|hexagon|star5"` |
 | line/arrow/elbow/curve | `p:cxnSp` + `a:prstGeom prst="line|bentConnector3|curvedConnector3"` + `a:ln` arrowheads |
 | polyline/scribble | `p:sp` + `a:custGeom/a:pathLst` + `a:noFill` |
+| table | `p:graphicFrame` → `a:tbl` + `a:tblGrid` + `a:tr/a:tc` |
+| table cell text | `a:txBody/a:p/a:r`; header/fill via `a:tcPr` |
 | shape fill/stroke | `a:solidFill` / `a:noFill` / `a:ln` (`a:prstDash`) |
 | `flipH`/`flipV` | `a:xfrm@flipH` / `@flipV` |
 | slide transition | `p:transition` + `p:fade` / `p:push` / `p:wipe` / `p:zoom` (spd fast/med/slow) |

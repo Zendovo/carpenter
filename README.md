@@ -99,8 +99,9 @@ To add a family, add WOFF2 files under `apps/web/public/fonts/deck/`, add
   switches; explicit hex does not.
 - Layouts: title, title-body, section, two-column, blank, with baked geometry
   and PowerPoint layout parts.
-- Text, images, native charts, shapes, connectors, freeforms, transitions,
-  speaker notes, and SVG uploads.
+- Text, images, native charts, native tables, shapes, connectors, freeforms,
+  transitions, speaker notes, and SVG uploads. Tables built from PDF data use
+  `add_table` and export as editable PowerPoint tables.
 - Header, footer, date, and page-number furniture, with title-slide and
   per-slide hiding.
 - Stage-3 measurement uses headless Chrome. Text overflow is an error, not a

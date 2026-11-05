@@ -22,6 +22,7 @@ import {
 import { fontFamilyCss } from "@carpenter/fonts";
 import { chartTheme, renderChart } from "./chart.js";
 import { renderShape } from "./shape.js";
+import { renderTable } from "./table.js";
 
 const ALIGN: Record<string, string> = { left: "left", center: "center", right: "right", justify: "justify" };
 const VALIGN: Record<string, string> = { top: "flex-start", middle: "center", bottom: "flex-end" };
@@ -137,6 +138,9 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
     }
     if (el.type === "shape") {
       return `<div class="el el-shape" ${attrs} style="${pos}">${renderShape(el, theme)}</div>`;
+    }
+    if (el.type === "table") {
+      return `<div class="el el-table" ${attrs} style="${pos}">${renderTable(el, theme)}</div>`;
     }
     return textElementHtml(el, "el el-text", attrs, theme, slot?.style);
   }).join("");

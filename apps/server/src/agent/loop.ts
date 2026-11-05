@@ -36,6 +36,7 @@ const MUTATION_TOOLS = new Set([
   "set_bg",
   "set_furniture",
   "add_chart",
+  "add_table",
   "add_shape",
   "set_transition",
 ]);

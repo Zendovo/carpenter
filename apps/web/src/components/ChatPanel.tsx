@@ -20,6 +20,7 @@ const TOOL_ICONS: Record<string, string> = {
   set_bg: "wallpaper",
   set_furniture: "web_asset",
   add_chart: "bar_chart",
+  add_table: "table_chart",
   add_shape: "category",
   set_transition: "animation",
   inspect_slide: "visibility",

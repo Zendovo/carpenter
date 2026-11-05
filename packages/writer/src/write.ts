@@ -23,6 +23,7 @@ import { zipSync, type Zippable } from "fflate";
 import { emu, cpt, esc, hex, imageSize, rel, relsXml, RT, NS } from "./xml.js";
 import { chartRels, chartWorkbook, chartXml, graphicFrameXml } from "./chart.js";
 import { shapeXml } from "./shape.js";
+import { tableXml } from "./table.js";
 import {
   fillXml,
   slideLayoutRels,
@@ -256,6 +257,7 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
         return graphicFrameXml(el, shapeId++, rId, slotFor(el.slot));
       }
       if (el.type === "shape") return shapeXml(el, shapeId++, theme);
+      if (el.type === "table") return tableXml(el, shapeId++, theme);
       const { rId, asset } = alloc(el.src);
       if (!rId) return "";
       return picXml(el, shapeId++, rId, asset!, slotFor(el.slot));

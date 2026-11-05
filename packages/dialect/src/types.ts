@@ -197,7 +197,49 @@ export interface ChartElement {
   ext?: Record<string, unknown>;
 }
 
-export type Element = TextElement | ImageElement | ChartElement | ShapeElement;
+export interface TableCell {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  color?: ColorRef;
+  fill?: ColorRef;
+  size?: number;
+  /** "major"/"minor" resolve through the theme; any other value is a family name. */
+  font?: string;
+  align?: "left" | "center" | "right";
+  vAlign?: "top" | "middle" | "bottom";
+}
+
+export interface TableStyle {
+  font?: string;
+  size?: number;
+  color?: ColorRef;
+  borderColor?: ColorRef;
+  borderWidth?: number;
+  headerFill?: ColorRef;
+  headerColor?: ColorRef;
+  bandFill?: ColorRef;
+}
+
+export interface TableElement {
+  id: string;
+  type: "table";
+  role?: string;
+  slot?: string;
+  box: Box;
+  /** Relative column weights; equal widths when omitted. */
+  columns?: number[];
+  /** Relative row weights; equal heights when omitted. */
+  rowHeights?: number[];
+  rows: TableCell[][];
+  /** Style the first row as a header. Defaults to true. */
+  header?: boolean;
+  style?: TableStyle;
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type Element = TextElement | ImageElement | ChartElement | ShapeElement | TableElement;
 
 export type TransitionType = "none" | "fade" | "push" | "wipe" | "zoom";
 

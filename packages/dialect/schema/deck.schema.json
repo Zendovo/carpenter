@@ -134,7 +134,8 @@
         { "$ref": "#/$defs/textElement" },
         { "$ref": "#/$defs/imageElement" },
         { "$ref": "#/$defs/chartElement" },
-        { "$ref": "#/$defs/shapeElement" }
+        { "$ref": "#/$defs/shapeElement" },
+        { "$ref": "#/$defs/tableElement" }
       ]
     },
 
@@ -236,6 +237,78 @@
         "ext": { "type": "object" }
       },
       "required": ["id", "type", "box", "shape"],
+      "additionalProperties": false
+    },
+
+    "tableCell": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "maxLength": 2000 },
+        "bold": { "type": "boolean" },
+        "italic": { "type": "boolean" },
+        "color": { "$ref": "#/$defs/colorRef" },
+        "fill": { "$ref": "#/$defs/colorRef" },
+        "size": { "type": "number", "minimum": 6, "maximum": 200 },
+        "font": { "$ref": "#/$defs/fontRef" },
+        "align": { "enum": ["left", "center", "right"] },
+        "vAlign": { "enum": ["top", "middle", "bottom"] }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+
+    "tableStyle": {
+      "type": "object",
+      "properties": {
+        "font": { "$ref": "#/$defs/fontRef" },
+        "size": { "type": "number", "minimum": 6, "maximum": 200 },
+        "color": { "$ref": "#/$defs/colorRef" },
+        "borderColor": { "$ref": "#/$defs/colorRef" },
+        "borderWidth": { "type": "number", "minimum": 0, "maximum": 10 },
+        "headerFill": { "$ref": "#/$defs/colorRef" },
+        "headerColor": { "$ref": "#/$defs/colorRef" },
+        "bandFill": { "$ref": "#/$defs/colorRef" }
+      },
+      "additionalProperties": false
+    },
+
+    "tableElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "table" },
+        "role": { "type": "string", "maxLength": 40 },
+        "slot": { "$ref": "#/$defs/slug" },
+        "box": { "$ref": "#/$defs/box" },
+        "columns": {
+          "type": "array",
+          "items": { "type": "number", "exclusiveMinimum": 0 },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "rowHeights": {
+          "type": "array",
+          "items": { "type": "number", "exclusiveMinimum": 0 },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/tableCell" },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "header": { "type": "boolean" },
+        "style": { "$ref": "#/$defs/tableStyle" },
+        "alt": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "rows"],
       "additionalProperties": false
     },
 

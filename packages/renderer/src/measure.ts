@@ -79,6 +79,23 @@ export function measureStage(stage: HTMLElement, slide: Slide, opts: MeasureOpts
         }
       }
     }
+    if (el.dataset.type === "table" && diagram.type === "table") {
+      el.querySelectorAll<HTMLElement>("td").forEach((cell) => {
+        const over = cell.scrollHeight - cell.clientHeight;
+        if (over > 1) {
+          const row = Number(cell.dataset.row) + 1;
+          const col = Number(cell.dataset.col) + 1;
+          out.push({
+            level: "warning",
+            code: "TABLE_CELL_OVERFLOW",
+            slide: opts.slideIdx,
+            target: `${diagram.id}:r${row}c${col}`,
+            message: `cell text overflows by ~${over}px`,
+            fixes: [],
+          });
+        }
+      });
+    }
   });
   return out;
 }

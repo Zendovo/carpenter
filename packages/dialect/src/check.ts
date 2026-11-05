@@ -331,6 +331,69 @@ function layoutStage(bundle: DeckBundle): Diagnostic[] {
   return diags;
 }
 
+function tableStage(bundle: DeckBundle): Diagnostic[] {
+  const diags: Diagnostic[] = [];
+  bundle.slideDocs.forEach((sd, slideIndex) => {
+    sd.doc.elements.forEach((el) => {
+      if (el.type !== "table") return;
+      const rows = Array.isArray(el.rows) ? el.rows : [];
+      const columns = Math.max(1, ...rows.map((row) => row.length));
+      if (rows.length === 0) {
+        diags.push({
+          level: "error",
+          code: "TABLE_EMPTY",
+          slide: slideIndex,
+          target: el.id,
+          message: "table has no rows",
+          fixes: [],
+        });
+        return;
+      }
+      if (el.columns && el.columns.length !== columns) {
+        diags.push({
+          level: "error",
+          code: "TABLE_SHAPE",
+          slide: slideIndex,
+          target: el.id,
+          message: `columns has ${el.columns.length} widths but rows use ${columns} columns`,
+          fixes: [],
+        });
+      }
+      if (el.rowHeights && el.rowHeights.length !== rows.length) {
+        diags.push({
+          level: "error",
+          code: "TABLE_SHAPE",
+          slide: slideIndex,
+          target: el.id,
+          message: `rowHeights has ${el.rowHeights.length} entries but table has ${rows.length} rows`,
+          fixes: [],
+        });
+      }
+      if (rows.some((row) => row.length !== columns)) {
+        diags.push({
+          level: "error",
+          code: "TABLE_SHAPE",
+          slide: slideIndex,
+          target: el.id,
+          message: `every table row must have ${columns} cells`,
+          fixes: [],
+        });
+      }
+      if (el.columns?.some((w) => !(w > 0)) || el.rowHeights?.some((h) => !(h > 0))) {
+        diags.push({
+          level: "error",
+          code: "TABLE_SHAPE",
+          slide: slideIndex,
+          target: el.id,
+          message: "column and row weights must be positive",
+          fixes: [],
+        });
+      }
+    });
+  });
+  return diags;
+}
+
 function furnitureStage(bundle: DeckBundle): Diagnostic[] {
   const diags: Diagnostic[] = [];
   bundle.slideDocs.forEach((sd, i) => {
@@ -372,6 +435,7 @@ export function checkDeck(bundle: DeckBundle, opts: CheckOptions = {}): Diagnost
   diags.push(...geometryStage(bundle, opts.overlapThreshold ?? 0.25));
   diags.push(...chartStage(bundle));
   diags.push(...shapeStage(bundle));
+  diags.push(...tableStage(bundle));
   diags.push(...furnitureStage(bundle));
   if (opts.assetExists) diags.push(...assetsStage(bundle, opts.assetExists));
   const order = { error: 0, warning: 1 } as const;
@@ -384,6 +448,10 @@ export function isText(el: Element): el is TextElement {
 
 export function isImage(el: Element): el is ImageElement {
   return el.type === "image";
+}
+
+export function isTable(el: Element): el is Element & { type: "table" } {
+  return el.type === "table";
 }
 
 export type { Deck, Slide, Element };

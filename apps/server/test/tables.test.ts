@@ -81,6 +81,27 @@ test("tables: parsePdf extracts a table from a real PDF", async () => {
   assert.match(parsed.pages[0]!.text, /Sparse-1B/);
 });
 
+test("tables: add_table inserts a native table element", async () => {
+  const p = store.createProject("Table insert");
+  const emit = () => {};
+  const result = await executeTool(
+    "add_table",
+    {
+      slide: "s1",
+      headers: ["Model", "nDCG"],
+      rows: [["Sparse", "42.1"], ["Dense", "37.4"]],
+      box: { x: 100, y: 160, w: 800, h: 240 },
+    },
+    { p, emit },
+  );
+  assert.equal(result.ok, true);
+  const table = (p.manifest.slides[0] as { elements: { type: string; rows?: unknown }[] }).elements.find(
+    (el) => el.type === "table",
+  );
+  assert.ok(table);
+  assert.equal((table as { rows: unknown[] }).rows.length, 3);
+});
+
 test("tables: tools list, read and search table rows", async () => {
   const p = store.createProject("Table tools");
   const parsed = await parsePdf(readFileSync(join(import.meta.dirname, "fixtures", "table-paper.pdf")), "table-paper.pdf");
