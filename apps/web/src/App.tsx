@@ -11,6 +11,7 @@ import ChatPanel from "./components/ChatPanel.js";
 import Diagnostics from "./components/Diagnostics.js";
 import Toolbar from "./components/Toolbar.js";
 import TopBar from "./components/TopBar.js";
+import SpeakerNotes from "./components/SpeakerNotes.js";
 import PresentView from "./components/PresentView.js";
 
 let booted = false;
@@ -228,6 +229,7 @@ export default function App() {
         <main className="stagepane">
           <Toolbar />
           <StageView />
+          <SpeakerNotes />
         </main>
         <section className="copilotpane">
           <ChatPanel onSend={send} checks={<Diagnostics />} />

@@ -249,24 +249,26 @@ export async function addShape(
 }
 
 /** Set or clear the active slide's speaker notes. */
-export async function setSpeakerNotes(text: string): Promise<void> {
+export async function setSpeakerNotes(text: string): Promise<boolean> {
   const st = useStore.getState();
-  if (!st.projectId) return;
+  if (!st.projectId) return false;
   const doc = st.slideDocs[st.activeSlide]?.doc;
-  if (!doc) return;
+  if (!doc) return false;
   const notes = text.trim().slice(0, 10000);
   const ops: PatchOp[] = notes
     ? [{ op: doc.notes ? "replace" : "add", path: "/notes", value: notes }]
     : doc.notes
       ? [{ op: "remove", path: "/notes" }]
       : [];
-  if (ops.length === 0) return;
+  if (ops.length === 0) return true;
   try {
     const r = await patchSlide(st.projectId, doc.id, ops);
     if (!r.applied) throw rejection(r);
     useStore.getState().applySlidePatch(doc.id, ops);
+    return true;
   } catch (e) {
     report(e);
+    return false;
   }
 }
 

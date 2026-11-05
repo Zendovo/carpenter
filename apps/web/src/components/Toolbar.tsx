@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { addChart, addImage, addSlide } from "../actions.js";
 import { focusAgent } from "../ui.js";
 import ChartDialog from "./ChartDialog.js";
-import NotesDialog from "./NotesDialog.js";
 import ShapeMenu from "./ShapeMenu.js";
 import TransitionDialog from "./TransitionDialog.js";
 import Inspector from "./Inspector.js";
@@ -15,7 +14,6 @@ export default function Toolbar() {
   const [chartOpen, setChartOpen] = useState(false);
   const [shapeOpen, setShapeOpen] = useState(false);
   const [transitionOpen, setTransitionOpen] = useState(false);
-  const [notesOpen, setNotesOpen] = useState(false);
 
   async function run(fn: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -73,15 +71,6 @@ export default function Toolbar() {
           <span className="material-symbols-outlined">animation</span>
           <span className="tooltext">Transition</span>
         </button>
-        <button
-          className="toolbtn"
-          title="Speaker notes"
-          disabled={busy}
-          onClick={() => setNotesOpen(true)}
-        >
-          <span className="material-symbols-outlined">sticky_note_2</span>
-          <span className="tooltext">Notes</span>
-        </button>
       </div>
       <div className="toolrow toolrowbottom">
         <Inspector />
@@ -94,7 +83,6 @@ export default function Toolbar() {
       {chartOpen ? <ChartDialog onClose={() => setChartOpen(false)} onInsert={addChart} /> : null}
       {shapeOpen ? <ShapeMenu onClose={() => setShapeOpen(false)} /> : null}
       {transitionOpen ? <TransitionDialog onClose={() => setTransitionOpen(false)} /> : null}
-      {notesOpen ? <NotesDialog onClose={() => setNotesOpen(false)} /> : null}
     </div>
   );
 }

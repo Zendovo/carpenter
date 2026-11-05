@@ -2113,13 +2113,70 @@ button {
 .furniturepanel {
   width: min(560px, 100%);
 }
-.notespanel {
-  width: min(560px, 100%);
+.notesbar {
+  width: min(100%, 1040px);
+  margin: 10px auto 0;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--outline-variant);
+  background: rgba(18, 19, 24, 0.88);
+}
+.notesbarhead {
+  width: 100%;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+}
+.notesbarhead:hover {
+  background: var(--surface-container);
+}
+.notesbarhead .material-symbols-outlined {
+  font-size: 15px;
+}
+.noteslabel {
+  color: var(--on-surface);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.notespreview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notesstatus {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  white-space: nowrap;
+}
+.notesbarhead .chev {
+  font-size: 16px;
+  transition: transform 0.15s ease;
+}
+.notesbar.open .notesbarhead .chev {
+  transform: rotate(180deg);
+}
+.notesbody {
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--outline-variant);
 }
 .notesarea {
   width: 100%;
-  min-height: 220px;
-  padding: 10px;
+  height: 92px;
+  padding: 8px 10px;
   resize: vertical;
   border-radius: 8px;
   border: 1px solid rgba(38, 40, 50, 0.9);
@@ -2132,6 +2189,16 @@ button {
 }
 .notesarea:focus {
   border-color: var(--outline);
+}
+.notesfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
 }
 .furniturebody {
   max-height: min(68vh, 560px);
