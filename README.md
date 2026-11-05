@@ -106,9 +106,9 @@ To add a family, add WOFF2 files under `apps/web/public/fonts/deck/`, add
   PowerPoint tables.
 - Header, footer, date, and page-number furniture, with title-slide and
   per-slide hiding.
-- Selection actions add an element reference to the chat draft or hold it as an
-  annotation chip. Annotations send with the next message, even when the message
-  itself is empty.
+- Selection actions add an element reference to the chat draft or open an
+  annotation note editor. Notes stay on the annotation chip and send with the
+  next message, even when the message itself is empty.
 - Stage-3 measurement uses headless Chrome. Text overflow is an error, not a
   silent shrink.
 

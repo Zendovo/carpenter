@@ -38,10 +38,10 @@ test("chat store: annotations dedupe, remove and clear", () => {
   useStore.setState({ annotations: [] });
   const s = useStore.getState();
   s.addAnnotation({ slide: 1, elementId: "s1.title" });
-  s.addAnnotation({ slide: 1, elementId: "s1.title" });
+  s.addAnnotation({ slide: 1, elementId: "s1.title", text: "Tighten this" });
   s.addAnnotation({ slide: 2, elementId: "s2.body" });
   assert.deepEqual(useStore.getState().annotations, [
-    { slide: 1, elementId: "s1.title" },
+    { slide: 1, elementId: "s1.title", text: "Tighten this" },
     { slide: 2, elementId: "s2.body" },
   ]);
 

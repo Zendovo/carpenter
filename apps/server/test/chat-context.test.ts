@@ -21,12 +21,24 @@ test("@mentions: unknown references are ignored", () => {
   assert.doesNotMatch(ctx, /mention: @ghost\.element/);
 });
 
-test("annotations: attached elements are injected into the agent context", () => {
+test("annotations: attached elements and notes are injected into the agent context", () => {
   const p = store.createProject("Annotations");
   const element = (p.manifest.slides[0] as { elements: { id: string }[] }).elements[0]!;
-  const ctx = contextBlock(p, undefined, "", [{ slide: 1, elementId: element.id }]);
+  const ctx = contextBlock(p, undefined, "", [
+    { slide: 1, elementId: element.id, text: "Fix the contrast on this title." },
+  ]);
   assert.match(ctx, new RegExp(`annotation: @${element.id.replace(/\./g, "\\.")} on pg1`));
+  assert.match(ctx, /annotation text: "Fix the contrast on this title\."/);
   assert.match(ctx, /element json: .*"id":"/);
+});
+
+test("annotations: notes survive when the element is also the chat target", () => {
+  const p = store.createProject("Annotations");
+  const element = (p.manifest.slides[0] as { elements: { id: string }[] }).elements[0]!;
+  const ctx = contextBlock(p, { slide: 1, elementId: element.id }, "", [
+    { slide: 1, elementId: element.id, text: "Make this shorter." },
+  ]);
+  assert.match(ctx, /annotation text: "Make this shorter\."/);
 });
 
 test("annotations: unknown elements are ignored", () => {

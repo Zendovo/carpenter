@@ -66,13 +66,15 @@ export function contextBlock(
   for (const annotation of annotations) {
     if (!Number.isInteger(annotation.slide) || annotation.slide < 1) continue;
     if (typeof annotation.elementId !== "string" || !annotation.elementId) continue;
-    if (annotation.elementId === target?.elementId || mentioned.has(annotation.elementId)) continue;
     const slide = slides[annotation.slide - 1];
     const el = slide?.elements.find((e) => e.id === annotation.elementId);
     if (!slide || !el) continue;
+    const alreadyResolved =
+      annotation.elementId === target?.elementId || mentioned.has(annotation.elementId);
     lines.push(
       `annotation: @${el.id} on pg${annotation.slide} (slide ${slide.id})`,
-      `element json: ${JSON.stringify(el)}`,
+      ...(annotation.text ? [`annotation text: ${JSON.stringify(annotation.text)}`] : []),
+      ...(alreadyResolved ? [] : [`element json: ${JSON.stringify(el)}`]),
     );
   }
   return lines.join("\n");
@@ -91,7 +93,9 @@ function normalizeAnnotations(value: unknown): ChatAnnotation[] {
     const key = `${annotation.slide}:${elementId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ slide: annotation.slide!, elementId });
+    const text =
+      typeof annotation.text === "string" ? annotation.text.trim().slice(0, 2000) : "";
+    out.push({ slide: annotation.slide!, elementId, ...(text ? { text } : {}) });
   }
   return out;
 }

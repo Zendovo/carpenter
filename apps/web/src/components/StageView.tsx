@@ -8,6 +8,7 @@ import { assetUrl } from "../api.js";
 import { addImage, addShape, moveBox, replaceParagraphs } from "../actions.js";
 import { useStore } from "../state/store.js";
 import { addToChat } from "../ui.js";
+import AnnotationEditor from "./AnnotationEditor.js";
 
 interface DragState {
   idx: number;
@@ -70,11 +71,13 @@ export default function StageView() {
   const [fileOver, setFileOver] = useState(false);
   const [editing, setEditing] = useState<EditState | null>(null);
   const [preview, setPreview] = useState<{ kind: ShapeKind; points: Point[] } | null>(null);
+  const [annotatingId, setAnnotatingId] = useState<string | null>(null);
 
   const selected = selectedId ? doc?.elements.find((e) => e.id === selectedId) : undefined;
-  const annotated =
-    !!selected &&
-    annotations.some((a) => a.slide === active + 1 && a.elementId === selected.id);
+  const annotation = selected
+    ? annotations.find((a) => a.slide === active + 1 && a.elementId === selected.id)
+    : undefined;
+  const annotated = !!annotation;
 
   const html = useMemo(
     () =>
@@ -107,6 +110,10 @@ export default function StageView() {
   }, [html, selectedId, editing]);
 
   useEffect(() => {
+    setAnnotatingId(null);
+  }, [selectedId]);
+
+  useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     const fit = () => {
@@ -120,11 +127,8 @@ export default function StageView() {
     return () => ro.disconnect();
   }, []);
 
-  function toggleAnnotation(): void {
-    if (!selected) return;
-    const state = useStore.getState();
-    if (annotated) state.removeAnnotation(active + 1, selected.id);
-    else state.addAnnotation({ slide: active + 1, elementId: selected.id });
+  function openAnnotation(): void {
+    if (selected) setAnnotatingId(selected.id);
   }
 
   function beginDrag(e: ReactPointerEvent<HTMLDivElement>): void {
@@ -537,16 +541,30 @@ export default function StageView() {
             <button
               type="button"
               className={`seltagbtn ${annotated ? "active" : ""}`}
-              title={annotated ? "Remove annotation" : `Annotate @${selected.id}`}
-              aria-label={annotated ? "Remove annotation" : "Annotate"}
+              title={annotated ? "Edit annotation" : `Annotate @${selected.id}`}
+              aria-label={annotated ? "Edit annotation" : "Annotate"}
               aria-pressed={annotated}
-              onClick={toggleAnnotation}
+              onClick={openAnnotation}
             >
               <span className="material-symbols-outlined">
                 {annotated ? "check" : "sticky_note_2"}
               </span>
             </button>
           </div>
+        ) : null}
+        {selected && annotatingId === selected.id ? (
+          <AnnotationEditor
+            key={selected.id}
+            elementId={selected.id}
+            page={active + 1}
+            box={selected.box}
+            scale={scale}
+            frameW={1280 * scale}
+            frameH={720 * scale}
+            initialText={annotation?.text ?? ""}
+            existing={annotated}
+            onClose={() => setAnnotatingId(null)}
+          />
         ) : null}
       </div>
       {drawTool ? (

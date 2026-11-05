@@ -34,6 +34,8 @@ export interface ChatAnnotation {
   /** 1-based slide number, matching ChatTarget.slide. */
   slide: number;
   elementId: string;
+  /** Optional comment authored for the annotated element. */
+  text?: string;
 }
 
 export interface ChatRequest {

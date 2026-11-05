@@ -337,11 +337,14 @@ export default function ChatPanel({
                 {it.annotations?.length ? (
                   <div className="msgrefs">
                     {it.annotations.map((a) => (
-                      <span key={`${a.slide}:${a.elementId}`} className="msgref">
-                        <span className="material-symbols-outlined">alternate_email</span>
-                        @{a.elementId}
-                        <span className="msgrefpg">pg{a.slide}</span>
-                      </span>
+                      <div key={`${a.slide}:${a.elementId}`} className="msgref msgrefcard">
+                        <div className="msgrefhead">
+                          <span className="material-symbols-outlined">alternate_email</span>
+                          @{a.elementId}
+                          <span className="msgrefpg">pg{a.slide}</span>
+                        </div>
+                        {a.text ? <div className="msgreftext">{a.text}</div> : null}
+                      </div>
                     ))}
                   </div>
                 ) : null}
@@ -475,18 +478,21 @@ export default function ChatPanel({
             </div>
             <div className="annotationlist">
               {annotations.map((a) => (
-                <span key={`${a.slide}:${a.elementId}`} className="annotationchip">
-                  <span className="material-symbols-outlined">alternate_email</span>
-                  @{a.elementId}
-                  <span className="annotationpg">pg{a.slide}</span>
-                  <button
-                    title="Remove annotation"
-                    aria-label={`Remove ${a.elementId}`}
-                    onClick={() => useStore.getState().removeAnnotation(a.slide, a.elementId)}
-                  >
-                    <span className="material-symbols-outlined">close</span>
-                  </button>
-                </span>
+                <div key={`${a.slide}:${a.elementId}`} className="annotationchip annotationcard">
+                  <div className="annotationchiphead">
+                    <span className="material-symbols-outlined">alternate_email</span>
+                    <span className="annotationid">@{a.elementId}</span>
+                    <span className="annotationpg">pg{a.slide}</span>
+                    <button
+                      title="Remove annotation"
+                      aria-label={`Remove ${a.elementId}`}
+                      onClick={() => useStore.getState().removeAnnotation(a.slide, a.elementId)}
+                    >
+                      <span className="material-symbols-outlined">close</span>
+                    </button>
+                  </div>
+                  {a.text ? <div className="annotationtext">{a.text}</div> : null}
+                </div>
               ))}
             </div>
           </div>

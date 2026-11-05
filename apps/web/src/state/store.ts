@@ -102,12 +102,17 @@ export const useStore = create<AppState>((set, get) => ({
   select: (id) => set({ selectedId: id }),
   addAnnotation: (annotation) =>
     set((s) => {
-      if (
-        s.annotations.some(
-          (a) => a.slide === annotation.slide && a.elementId === annotation.elementId,
-        )
-      ) {
-        return {};
+      const exists = s.annotations.some(
+        (a) => a.slide === annotation.slide && a.elementId === annotation.elementId,
+      );
+      if (exists) {
+        return {
+          annotations: s.annotations.map((a) =>
+            a.slide === annotation.slide && a.elementId === annotation.elementId
+              ? { ...a, text: annotation.text }
+              : a,
+          ),
+        };
       }
       return { annotations: [...s.annotations, annotation].slice(0, 32) };
     }),
