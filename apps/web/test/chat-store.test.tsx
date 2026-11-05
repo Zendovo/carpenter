@@ -33,3 +33,20 @@ test("chat store: a final assistant message stays out of reasoning", () => {
   assert.equal(chat[1]!.kind, "assistant");
   assert.equal(chat[1]!.text, "Final answer.");
 });
+
+test("chat store: annotations dedupe, remove and clear", () => {
+  useStore.setState({ annotations: [] });
+  const s = useStore.getState();
+  s.addAnnotation({ slide: 1, elementId: "s1.title" });
+  s.addAnnotation({ slide: 1, elementId: "s1.title" });
+  s.addAnnotation({ slide: 2, elementId: "s2.body" });
+  assert.deepEqual(useStore.getState().annotations, [
+    { slide: 1, elementId: "s1.title" },
+    { slide: 2, elementId: "s2.body" },
+  ]);
+
+  s.removeAnnotation(1, "s1.title");
+  assert.deepEqual(useStore.getState().annotations, [{ slide: 2, elementId: "s2.body" }]);
+  s.clearAnnotations();
+  assert.deepEqual(useStore.getState().annotations, []);
+});

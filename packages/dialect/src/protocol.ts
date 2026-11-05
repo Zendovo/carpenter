@@ -29,9 +29,17 @@ export interface ChatTarget {
   elementId?: string;
 }
 
+/** A selected element attached to the composer and sent with the next message. */
+export interface ChatAnnotation {
+  /** 1-based slide number, matching ChatTarget.slide. */
+  slide: number;
+  elementId: string;
+}
+
 export interface ChatRequest {
   message: string;
   target?: ChatTarget;
+  annotations?: ChatAnnotation[];
 }
 
 export interface MeasureRequest {

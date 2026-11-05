@@ -7,6 +7,7 @@ import { renderSlide } from "@carpenter/renderer";
 import { assetUrl } from "../api.js";
 import { addImage, addShape, moveBox, replaceParagraphs } from "../actions.js";
 import { useStore } from "../state/store.js";
+import { addToChat } from "../ui.js";
 
 interface DragState {
   idx: number;
@@ -56,6 +57,7 @@ export default function StageView() {
   const active = useStore((s) => s.activeSlide);
   const doc = useStore((s) => s.slideDocs[s.activeSlide]?.doc);
   const selectedId = useStore((s) => s.selectedId);
+  const annotations = useStore((s) => s.annotations);
   const manifest = useStore((s) => s.manifest);
   const drawTool = useStore((s) => s.drawTool);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -70,6 +72,9 @@ export default function StageView() {
   const [preview, setPreview] = useState<{ kind: ShapeKind; points: Point[] } | null>(null);
 
   const selected = selectedId ? doc?.elements.find((e) => e.id === selectedId) : undefined;
+  const annotated =
+    !!selected &&
+    annotations.some((a) => a.slide === active + 1 && a.elementId === selected.id);
 
   const html = useMemo(
     () =>
@@ -114,6 +119,13 @@ export default function StageView() {
     fit();
     return () => ro.disconnect();
   }, []);
+
+  function toggleAnnotation(): void {
+    if (!selected) return;
+    const state = useStore.getState();
+    if (annotated) state.removeAnnotation(active + 1, selected.id);
+    else state.addAnnotation({ slide: active + 1, elementId: selected.id });
+  }
 
   function beginDrag(e: ReactPointerEvent<HTMLDivElement>): void {
     if (e.button !== 0) return;
@@ -510,7 +522,30 @@ export default function StageView() {
                 scale,
             }}
           >
-            <span className="material-symbols-outlined">alternate_email</span>#{selected.id}
+            <span className="seltagid">
+              <span className="material-symbols-outlined">alternate_email</span>#{selected.id}
+            </span>
+            <button
+              type="button"
+              className="seltagbtn"
+              title={`Add @${selected.id} to chat`}
+              aria-label="Add to chat"
+              onClick={() => addToChat(selected.id)}
+            >
+              <span className="material-symbols-outlined">add_comment</span>
+            </button>
+            <button
+              type="button"
+              className={`seltagbtn ${annotated ? "active" : ""}`}
+              title={annotated ? "Remove annotation" : `Annotate @${selected.id}`}
+              aria-label={annotated ? "Remove annotation" : "Annotate"}
+              aria-pressed={annotated}
+              onClick={toggleAnnotation}
+            >
+              <span className="material-symbols-outlined">
+                {annotated ? "check" : "sticky_note_2"}
+              </span>
+            </button>
           </div>
         ) : null}
       </div>

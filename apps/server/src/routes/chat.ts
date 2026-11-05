@@ -1,13 +1,18 @@
 import { Hono } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
-import type { AgentEvent, ChatRequest, Slide } from "@carpenter/dialect";
+import type { AgentEvent, ChatAnnotation, ChatRequest, Slide } from "@carpenter/dialect";
 import { getProvider } from "../agent/provider.js";
 import { runAgent } from "../agent/loop.js";
 import { getProject, resolveSlide, type ProjectState } from "../state/store.js";
 
 export const chatRoutes = new Hono();
 
-export function contextBlock(p: ProjectState, target?: ChatRequest["target"], message?: string): string {
+export function contextBlock(
+  p: ProjectState,
+  target?: ChatRequest["target"],
+  message?: string,
+  annotations: ChatAnnotation[] = [],
+): string {
   const lines = ["", "[context]"];
   const slides = p.manifest.slides as Slide[];
   lines.push(
@@ -56,7 +61,39 @@ export function contextBlock(p: ProjectState, target?: ChatRequest["target"], me
       }
     }
   }
+
+  // Composer annotations are selected elements held until the message is sent.
+  for (const annotation of annotations) {
+    if (!Number.isInteger(annotation.slide) || annotation.slide < 1) continue;
+    if (typeof annotation.elementId !== "string" || !annotation.elementId) continue;
+    if (annotation.elementId === target?.elementId || mentioned.has(annotation.elementId)) continue;
+    const slide = slides[annotation.slide - 1];
+    const el = slide?.elements.find((e) => e.id === annotation.elementId);
+    if (!slide || !el) continue;
+    lines.push(
+      `annotation: @${el.id} on pg${annotation.slide} (slide ${slide.id})`,
+      `element json: ${JSON.stringify(el)}`,
+    );
+  }
   return lines.join("\n");
+}
+
+function normalizeAnnotations(value: unknown): ChatAnnotation[] {
+  if (!Array.isArray(value)) return [];
+  const out: ChatAnnotation[] = [];
+  const seen = new Set<string>();
+  for (const raw of value.slice(0, 32)) {
+    if (!raw || typeof raw !== "object") continue;
+    const annotation = raw as Partial<ChatAnnotation>;
+    if (!Number.isInteger(annotation.slide) || (annotation.slide ?? 0) < 1) continue;
+    if (typeof annotation.elementId !== "string" || !annotation.elementId.trim()) continue;
+    const elementId = annotation.elementId.trim();
+    const key = `${annotation.slide}:${elementId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ slide: annotation.slide!, elementId });
+  }
+  return out;
 }
 
 export async function runSession(stream: SSEStreamingApi, p: ProjectState): Promise<void> {
@@ -84,9 +121,15 @@ chatRoutes.post("/projects/:id/chat", async (c) => {
   if (!p) return c.json({ error: "project not found" }, 404);
   if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
   const body = await c.req.json<ChatRequest>().catch(() => ({}) as ChatRequest);
-  if (!body.message || !body.message.trim()) return c.json({ error: "message required" }, 400);
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  const annotations = normalizeAnnotations(body.annotations);
+  if (!message && annotations.length === 0) return c.json({ error: "message required" }, 400);
 
-  p.session.messages.push({ role: "user", content: body.message.trim() + contextBlock(p, body.target, body.message) });
+  const request = message || "Review the annotated elements.";
+  p.session.messages.push({
+    role: "user",
+    content: request + contextBlock(p, body.target, message, annotations),
+  });
   return streamSSE(c, async (stream) => {
     await runSession(stream, p);
   });

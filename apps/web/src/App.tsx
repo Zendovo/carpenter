@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { AgentEvent, Diagnostic, PatchOp } from "@carpenter/dialect";
+import type { AgentEvent, ChatAnnotation, Diagnostic, PatchOp } from "@carpenter/dialect";
 import { effectiveBackground } from "@carpenter/dialect";
 import { measureStage, stageCss } from "@carpenter/renderer";
 import { useStore } from "./state/store.js";
@@ -121,16 +121,20 @@ export default function App() {
     }
   }, []);
 
-  async function send(text: string) {
+  async function send(text: string, annotations: ChatAnnotation[] = []) {
     const st = useStore.getState();
-    if (!st.projectId || st.chatBusy) return;
-    st.addChat({ kind: "user", text });
+    if (!st.projectId || st.chatBusy || (!text.trim() && annotations.length === 0)) return;
+    st.addChat({ kind: "user", text, ...(annotations.length > 0 ? { annotations } : {}) });
     st.setChatBusy(true);
     const target = st.selectedId
       ? { slide: st.activeSlide + 1, elementId: st.selectedId }
       : undefined;
     try {
-      await streamEvents(`/api/projects/${st.projectId}/chat`, { message: text, target }, dispatch);
+      await streamEvents(
+        `/api/projects/${st.projectId}/chat`,
+        { message: text, target, ...(annotations.length > 0 ? { annotations } : {}) },
+        dispatch,
+      );
     } finally {
       st.collapseReasoning();
       st.setChatBusy(false);

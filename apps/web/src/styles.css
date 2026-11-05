@@ -765,8 +765,8 @@ button {
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
+  gap: 3px;
+  padding: 2px 4px 2px 8px;
   border-radius: 6px;
   border: 1px solid #3f3f46;
   background: #18181b;
@@ -775,12 +775,42 @@ button {
   font-size: 10px;
   letter-spacing: 0.04em;
   white-space: nowrap;
-  pointer-events: none;
+  pointer-events: auto;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+.seltagid {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .seltag .material-symbols-outlined {
   font-size: 11px;
   color: #a1a1aa;
+}
+.seltagbtn {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #a1a1aa;
+  cursor: pointer;
+}
+.seltagbtn:hover {
+  background: var(--surface-highest);
+  color: var(--white);
+}
+.seltagbtn .material-symbols-outlined {
+  font-size: 13px;
+  color: inherit;
+}
+.seltagbtn.active {
+  background: rgba(244, 244, 246, 0.14);
+  color: var(--white);
 }
 
 .canvasmeta {
@@ -1833,6 +1863,117 @@ button {
 .qchip:hover {
   color: var(--white);
   background: var(--surface-high);
+}
+
+.annotations {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(38, 40, 50, 0.8);
+  background: rgba(32, 34, 42, 0.55);
+}
+.annotationshead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.annotationshead > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.annotationshead .material-symbols-outlined {
+  font-size: 12px;
+}
+.annotationshead button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+.annotationshead button:hover {
+  color: var(--white);
+}
+.annotationlist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.annotationchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(74, 77, 90, 0.6);
+  background: var(--surface-highest);
+  color: #e4e4e7;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.annotationchip .material-symbols-outlined {
+  font-size: 12px;
+  color: var(--muted);
+}
+.annotationpg {
+  color: var(--faint);
+}
+.annotationchip button {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.annotationchip button:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--white);
+}
+.annotationchip button .material-symbols-outlined {
+  font-size: 12px;
+}
+
+.msgrefs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 5px;
+}
+.msgref {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(74, 77, 90, 0.6);
+  background: rgba(0, 0, 0, 0.18);
+  color: #e4e4e7;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.msgref .material-symbols-outlined {
+  font-size: 11px;
+  color: var(--muted);
+}
+.msgrefpg {
+  color: var(--muted);
 }
 
 .composerbox {

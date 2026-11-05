@@ -21,6 +21,30 @@ test("@mentions: unknown references are ignored", () => {
   assert.doesNotMatch(ctx, /mention: @ghost\.element/);
 });
 
+test("annotations: attached elements are injected into the agent context", () => {
+  const p = store.createProject("Annotations");
+  const element = (p.manifest.slides[0] as { elements: { id: string }[] }).elements[0]!;
+  const ctx = contextBlock(p, undefined, "", [{ slide: 1, elementId: element.id }]);
+  assert.match(ctx, new RegExp(`annotation: @${element.id.replace(/\./g, "\\.")} on pg1`));
+  assert.match(ctx, /element json: .*"id":"/);
+});
+
+test("annotations: unknown elements are ignored", () => {
+  const p = store.createProject("Annotations");
+  const ctx = contextBlock(p, undefined, "", [{ slide: 1, elementId: "ghost.element" }]);
+  assert.doesNotMatch(ctx, /annotation: @ghost\.element/);
+});
+
+test("chat: an empty message without annotations is rejected", async () => {
+  const p = store.createProject("Empty chat");
+  const res = await chatRoutes.request(`http://localhost/projects/${p.id}/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message: "   " }),
+  });
+  assert.equal(res.status, 400);
+});
+
 test("rewrite-prompt: returns a rewritten draft without touching the deck", async () => {
   process.env.AGENT_PROVIDER = "demo";
   const p = store.createProject("Rewrite");

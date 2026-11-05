@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import type { ChatAnnotation } from "@carpenter/dialect";
 import type { ChatItem } from "../state/store.js";
 import { addImage, addSlide, applyFixes, attachDocument } from "../actions.js";
 import { rewritePromptRequest } from "../api.js";
 import { useStore } from "../state/store.js";
-import { FOCUS_AGENT, focusAgent } from "../ui.js";
+import { ADD_TO_CHAT, FOCUS_AGENT, focusAgent } from "../ui.js";
 import Markdown from "./Markdown.js";
 import ModelPicker from "./ModelPicker.js";
 
@@ -132,13 +133,14 @@ export default function ChatPanel({
   onSend,
   checks,
 }: {
-  onSend: (text: string) => void;
+  onSend: (text: string, annotations: ChatAnnotation[]) => void;
   checks?: ReactNode;
 }) {
   const chat = useStore((s) => s.chat);
   const busy = useStore((s) => s.chatBusy);
   const projectId = useStore((s) => s.projectId);
   const selectedId = useStore((s) => s.selectedId);
+  const annotations = useStore((s) => s.annotations);
   const diagnostics = useStore((s) => s.diagnostics);
   const slideDocs = useStore((s) => s.slideDocs);
   const active = useStore((s) => s.activeSlide);
@@ -215,12 +217,29 @@ export default function ChatPanel({
     return () => window.removeEventListener(FOCUS_AGENT, onFocus);
   }, []);
 
+  useEffect(() => {
+    const onAddToChat = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (typeof id !== "string" || !id.trim()) return;
+      setText((prev) => `${prev.trim() ? `${prev.trim()} ` : ""}@${id.trim()} `);
+      setMentionQuery(null);
+      requestAnimationFrame(() => {
+        const ta = textRef.current;
+        ta?.focus();
+        ta?.setSelectionRange(ta.value.length, ta.value.length);
+      });
+    };
+    window.addEventListener(ADD_TO_CHAT, onAddToChat);
+    return () => window.removeEventListener(ADD_TO_CHAT, onAddToChat);
+  }, []);
+
   function send(): void {
     const t = text.trim();
-    if (!t || busy) return;
-    onSend(t);
+    if ((!t && annotations.length === 0) || busy) return;
+    onSend(t, annotations);
     setText("");
     setMentionQuery(null);
+    useStore.getState().clearAnnotations();
   }
 
   function mention(): void {
@@ -315,7 +334,18 @@ export default function ChatPanel({
           if (it.kind === "user") {
             return (
               <div key={it.id} className="msg user">
-                {renderUserText(it.text ?? "")}
+                {it.annotations?.length ? (
+                  <div className="msgrefs">
+                    {it.annotations.map((a) => (
+                      <span key={`${a.slide}:${a.elementId}`} className="msgref">
+                        <span className="material-symbols-outlined">alternate_email</span>
+                        @{a.elementId}
+                        <span className="msgrefpg">pg{a.slide}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                {it.text ? <div>{renderUserText(it.text)}</div> : null}
               </div>
             );
           }
@@ -346,7 +376,7 @@ export default function ChatPanel({
         ) : null}
       </div>
 
-      {chat.length === 0 && !busy && !text.trim() && !composerFocused ? (
+      {chat.length === 0 && !busy && !text.trim() && annotations.length === 0 && !composerFocused ? (
         <div className="emptychat">
           <div className="emptyicon">
             <span className="material-symbols-outlined">handyman</span>
@@ -434,6 +464,34 @@ export default function ChatPanel({
           </button>
         </div>
 
+        {annotations.length > 0 ? (
+          <div className="annotations">
+            <div className="annotationshead">
+              <span>
+                <span className="material-symbols-outlined">sticky_note_2</span>
+                Annotations
+              </span>
+              <button onClick={() => useStore.getState().clearAnnotations()}>Clear</button>
+            </div>
+            <div className="annotationlist">
+              {annotations.map((a) => (
+                <span key={`${a.slide}:${a.elementId}`} className="annotationchip">
+                  <span className="material-symbols-outlined">alternate_email</span>
+                  @{a.elementId}
+                  <span className="annotationpg">pg{a.slide}</span>
+                  <button
+                    title="Remove annotation"
+                    aria-label={`Remove ${a.elementId}`}
+                    onClick={() => useStore.getState().removeAnnotation(a.slide, a.elementId)}
+                  >
+                    <span className="material-symbols-outlined">close</span>
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         <div className="composerbox">
           <textarea
             id="agent-prompt-input"
@@ -487,7 +545,13 @@ export default function ChatPanel({
                 send();
               }
             }}
-            placeholder={busy ? "Working…" : "Ask Carpenter to edit this slide or @mention an element…"}
+            placeholder={
+              busy
+                ? "Working…"
+                : annotations.length > 0
+                  ? "Add a note for these annotations, or send as-is…"
+                  : "Ask Carpenter to edit this slide or @mention an element…"
+            }
             disabled={busy}
           />
           <div className="composerbar">
@@ -525,7 +589,11 @@ export default function ChatPanel({
                 }}
               />
             </div>
-            <button className="sendbtn" onClick={send} disabled={busy || !text.trim()}>
+            <button
+              className="sendbtn"
+              onClick={send}
+              disabled={busy || (!text.trim() && annotations.length === 0)}
+            >
               Send
               <span className="material-symbols-outlined">arrow_upward</span>
             </button>

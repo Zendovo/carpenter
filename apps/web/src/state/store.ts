@@ -1,10 +1,11 @@
 import { create } from "zustand";
-import { applyPatches, type Deck, type Diagnostic, type PatchOp, type ShapeKind, type Slide, type SlideDoc } from "@carpenter/dialect";
+import { applyPatches, type ChatAnnotation, type Deck, type Diagnostic, type PatchOp, type ShapeKind, type Slide, type SlideDoc } from "@carpenter/dialect";
 
 export interface ChatItem {
   id: number;
   kind: "user" | "assistant" | "reasoning" | "system" | "tool";
   text?: string;
+  annotations?: ChatAnnotation[];
   collapsed?: boolean;
   tool?: {
     name: string;
@@ -21,6 +22,7 @@ interface AppState {
   slideDocs: SlideDoc[];
   activeSlide: number;
   selectedId: string | null;
+  annotations: ChatAnnotation[];
   chat: ChatItem[];
   chatBusy: boolean;
   model: string | null;
@@ -34,6 +36,9 @@ interface AppState {
   setProject: (id: string, manifest: Deck, slideDocs: SlideDoc[], history?: { canUndo: boolean; canRedo: boolean; model?: string | null }) => void;
   setActive: (n: number) => void;
   select: (id: string | null) => void;
+  addAnnotation: (annotation: ChatAnnotation) => void;
+  removeAnnotation: (slide: number, elementId: string) => void;
+  clearAnnotations: () => void;
   setModel: (model: string) => void;
   setDrawTool: (tool: ShapeKind | null) => void;
   startPresenting: (n: number) => void;
@@ -62,6 +67,7 @@ export const useStore = create<AppState>((set, get) => ({
   slideDocs: [],
   activeSlide: 0,
   selectedId: null,
+  annotations: [],
   chat: [],
   chatBusy: false,
   model: null,
@@ -80,6 +86,7 @@ export const useStore = create<AppState>((set, get) => ({
       slideDocs,
       activeSlide: 0,
       selectedId: null,
+      annotations: [],
       diagnostics: [],
       canUndo: history?.canUndo ?? false,
       canRedo: history?.canRedo ?? false,
@@ -93,6 +100,22 @@ export const useStore = create<AppState>((set, get) => ({
     })),
   setActive: (n) => set({ activeSlide: n }),
   select: (id) => set({ selectedId: id }),
+  addAnnotation: (annotation) =>
+    set((s) => {
+      if (
+        s.annotations.some(
+          (a) => a.slide === annotation.slide && a.elementId === annotation.elementId,
+        )
+      ) {
+        return {};
+      }
+      return { annotations: [...s.annotations, annotation].slice(0, 32) };
+    }),
+  removeAnnotation: (slide, elementId) =>
+    set((s) => ({
+      annotations: s.annotations.filter((a) => !(a.slide === slide && a.elementId === elementId)),
+    })),
+  clearAnnotations: () => set({ annotations: [] }),
   setModel: (model) => set({ model }),
   setDrawTool: (tool) => set({ drawTool: tool, selectedId: null }),
   startPresenting: (n) => {
