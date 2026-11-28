@@ -5,6 +5,7 @@ import {
   effectiveBackground,
   furnitureElements,
   isDarkColor,
+  resolveSequence,
   type ChartElement,
   type DeckBundle,
   type Element,
@@ -109,7 +110,7 @@ function runXml(r: Run, theme: Theme, slot?: SlotStyle): string {
   return `<a:r><a:rPr lang="en-US"${attrs}>${fill}${latin}</a:rPr><a:t>${esc(r.text)}</a:t></a:r>`;
 }
 
-function textSp(el: TextElement, id: number, theme: Theme, slot?: LayoutSlot): string {
+function textSp(el: TextElement, id: number, theme: Theme, slot?: LayoutSlot, flush = false): string {
   const style = slot?.style;
   const anchor = ANCHOR[el.vAlign ?? style?.vAlign ?? "top"];
   const nvPr = slot
@@ -121,10 +122,11 @@ function textSp(el: TextElement, id: number, theme: Theme, slot?: LayoutSlot): s
   const paragraphs = el.paragraphs.length
     ? el.paragraphs.map((p) => paragraphXml(p, theme, style)).join("")
     : `<a:p/>`;
+  const insets = flush ? ' lIns="0" tIns="0" rIns="0" bIns="0"' : "";
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${esc(slot?.id ?? `TextBox ${id - 1}`)}"/>${cNvSpPr}${nvPr}</p:nvSpPr>` +
     `<p:spPr><a:xfrm><a:off x="${emu(el.box.x)}" y="${emu(el.box.y)}"/><a:ext cx="${emu(el.box.w)}" cy="${emu(el.box.h)}"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` +
-    `<p:txBody><a:bodyPr wrap="square" rtlCol="0" anchor="${anchor}"/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
+    `<p:txBody><a:bodyPr wrap="square" rtlCol="0" anchor="${anchor}"${insets}/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
 }
 
 function picXml(el: ImageElement, id: number, rId: string, asset: Asset, slot?: LayoutSlot): string {
@@ -258,6 +260,13 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
       }
       if (el.type === "shape") return shapeXml(el, shapeId++, theme);
       if (el.type === "table") return tableXml(el, shapeId++, theme);
+      if (el.type === "sequenceDiagram") {
+        const sequence = resolveSequence(el);
+        if ("error" in sequence) throw new Error(`Sequence diagram '${el.id}': ${sequence.error}`);
+        return sequence.elements.map((child) => child.type === "shape"
+          ? shapeXml(child, shapeId++, theme)
+          : textSp(child, shapeId++, theme, undefined, true)).join("");
+      }
       const { rId, asset } = alloc(el.src);
       if (!rId) return "";
       return picXml(el, shapeId++, rId, asset!, slotFor(el.slot));

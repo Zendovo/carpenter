@@ -1,5 +1,6 @@
 import {
   THEME_PRESETS,
+  isConnectorShape,
   type Box,
   type ChartElement,
   type ChartSpec,
@@ -193,24 +194,23 @@ export async function addShape(
 
   const defaultBox: Box =
     kind === "line" || kind === "arrow"
-      ? { x: 440, y: 360, w: 400, h: 1 }
+      ? { x: 440, y: 360, w: 400, h: 0 }
       : kind === "elbow" || kind === "curve"
         ? { x: 440, y: 250, w: 400, h: 220 }
         : kind === "polyline" || kind === "scribble"
           ? { x: 440, y: 250, w: 400, h: 220 }
           : { x: 440, y: 240, w: 400, h: 240 };
-  const box = opts.box
-    ? (() => {
-        const x = Math.round(clamp(opts.box.x, 0, 1279));
-        const y = Math.round(clamp(opts.box.y, 0, 719));
-        return {
-          x,
-          y,
-          w: Math.round(clamp(opts.box.w, 1, 1280 - x)),
-          h: Math.round(clamp(opts.box.h, 1, 720 - y)),
-        };
-      })()
-    : defaultBox;
+  let box = opts.box ?? defaultBox;
+  if (opts.box && !isConnectorShape(kind)) {
+    const x = Math.round(clamp(box.x, 0, 1279));
+    const y = Math.round(clamp(box.y, 0, 719));
+    box = {
+      x,
+      y,
+      w: Math.round(clamp(box.w, 1, 1280 - x)),
+      h: Math.round(clamp(box.h, 1, 720 - y)),
+    };
+  }
 
   const points = opts.points ??
     (kind === "polyline"

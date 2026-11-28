@@ -5,6 +5,7 @@ import {
   applyFixes,
   applyPatches,
   checkDeck,
+  connectorGeometry,
   fixableErrors,
   subschemaErrors,
   DEFAULT_LAYOUTS,
@@ -15,6 +16,7 @@ import {
   type Deck,
   type DeckBundle,
   type Diagnostic,
+  type SequenceDiagramElement,
   type Slide,
 } from "../src/index.js";
 
@@ -52,6 +54,36 @@ test("schema: unknown properties are rejected", () => {
 test("schema: subschemaErrors reports human-readable messages", () => {
   const errs = subschemaErrors("slide", { id: "Bad Id", elements: [] });
   assert.ok(errs.some((e) => e.includes("pattern")));
+});
+
+test("schema: connectors accept exactly one zero span and preserve directed endpoints", () => {
+  const geometry = connectorGeometry({ x: 200.5, y: 720 }, { x: 100.25, y: 720 });
+  assert.deepEqual(geometry, { box: { x: 100.25, y: 720, w: 100.25, h: 0 }, flipH: true });
+  const line = { id: "arrow", type: "shape", shape: "arrow", ...geometry };
+  assert.deepEqual(subschemaErrors("shapeElement", line), []);
+  assert.ok(subschemaErrors("shapeElement", { ...line, shape: "rect" }).length > 0);
+  assert.ok(subschemaErrors("shapeElement", { ...line, box: { ...line.box, w: 0 } }).length > 0);
+  assert.ok(subschemaErrors("shapeElement", { ...line, box: { ...line.box, h: -1 } }).length > 0);
+});
+
+test("sequence validation rejects duplicate participants, missing references, and undersized boxes", () => {
+  const diagram: SequenceDiagramElement = {
+    id: "seq", type: "sequenceDiagram", box: { x: 30, y: 50, w: 400, h: 250 },
+    sequence: {
+      participants: [{ id: "a", label: "Client" }, { id: "b", label: "Server" }],
+      messages: [{ from: "a", to: "b", label: "Request" }],
+    },
+  };
+  const check = (el: SequenceDiagramElement) => checkDeck(bundleOf([{ id: "s1", elements: [el] }]));
+  assert.deepEqual(check(diagram), []);
+  const duplicate = structuredClone(diagram);
+  duplicate.sequence.participants[1]!.id = "a";
+  assert.match(check(duplicate)[0]!.message, /duplicate participant 'a'/);
+  const missing = structuredClone(diagram);
+  missing.sequence.messages[0]!.to = "missing";
+  assert.match(check(missing)[0]!.message, /unknown participant 'missing'/);
+  assert.match(check({ ...diagram, box: { ...diagram.box, w: 100 } })[0]!.message, /px wide/);
+  assert.match(check({ ...diagram, box: { ...diagram.box, h: 50 } })[0]!.message, /px high/);
 });
 
 test("ID_DUP: ids must be unique across the deck", () => {

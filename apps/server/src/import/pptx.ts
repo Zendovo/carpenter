@@ -275,12 +275,22 @@ function boxFromXfrm(
   xfrm: Xml | undefined,
   scaleX: number,
   scaleY: number,
+  connector = false,
 ): { x: number; y: number; w: number; h: number } | null {
   if (!xfrm?.off || !xfrm?.ext) return null;
   let x = (num(xfrm.off["@x"]) / EMU_PER_PX) * scaleX;
   let y = (num(xfrm.off["@y"]) / EMU_PER_PX) * scaleY;
   let w = (num(xfrm.ext["@cx"]) / EMU_PER_PX) * scaleX;
   let h = (num(xfrm.ext["@cy"]) / EMU_PER_PX) * scaleY;
+  if (connector) {
+    const right = Math.max(0, Math.min(1280, x + w));
+    const bottom = Math.max(0, Math.min(720, y + h));
+    x = Math.max(0, Math.min(1280, x));
+    y = Math.max(0, Math.min(720, y));
+    w = Math.max(0, right - x);
+    h = Math.max(0, bottom - y);
+    return w > 0 || h > 0 ? { x, y, w, h } : null;
+  }
   x = Math.max(0, Math.min(1279, x));
   y = Math.max(0, Math.min(719, y));
   w = Math.max(1, Math.min(1280 - x, w));
@@ -655,10 +665,13 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
       const phBox = type ? placeholders.get(key) ?? placeholders.get(`${type}:`) : undefined;
       const box = boxFromXfrm(shape.spPr?.xfrm, scaleX, scaleY) ?? phBox?.box;
       if (!box) continue;
+      const shapeBox = shape.spPr?.prstGeom?.["@prst"] === "line"
+        ? boxFromXfrm(shape.spPr?.xfrm, scaleX, scaleY, true)
+        : box;
       const text = textFromShape(shape, theme, fontScale);
       if (!text) {
-        if (ph) continue;
-        const shapeEl = shapeFromSp(shape, box, fontScale);
+        if (ph || !shapeBox) continue;
+        const shapeEl = shapeFromSp(shape, shapeBox, fontScale);
         if (shapeEl) {
           shapeEl.id = nextId();
           slide.elements.push(shapeEl);
@@ -676,10 +689,10 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
       // behind, editable text on top. Plain text boxes/placeholders have no visual fill.
       const spPr = shape.spPr ?? {};
       if (
-        !type &&
+        !type && shapeBox &&
         (spPr.solidFill !== undefined || spPr.ln !== undefined || spPr.custGeom !== undefined)
       ) {
-        const shapeEl = shapeFromSp(shape, box, fontScale);
+        const shapeEl = shapeFromSp(shape, shapeBox, fontScale);
         if (shapeEl) {
           shapeEl.id = nextId();
           slide.elements.push(shapeEl);
@@ -689,7 +702,7 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
     }
 
     for (const cxn of asArray<Xml>(spTree.cxnSp)) {
-      const box = boxFromXfrm(cxn.spPr?.xfrm, scaleX, scaleY);
+      const box = boxFromXfrm(cxn.spPr?.xfrm, scaleX, scaleY, true);
       if (!box) continue;
       const shapeEl = shapeFromCxn(cxn, box, fontScale);
       if (shapeEl) {

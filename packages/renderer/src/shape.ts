@@ -1,14 +1,8 @@
 import type { ShapeElement, Theme } from "@carpenter/dialect";
-import { resolveColor } from "@carpenter/dialect";
-
-const LINE_KINDS = new Set(["line", "arrow", "elbow", "curve", "polyline", "scribble"]);
+import { isConnectorShape, resolveColor, shapeGeometryKind } from "@carpenter/dialect";
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-}
-
-function safeId(id: string): string {
-  return id.replace(/[^a-zA-Z0-9_-]/g, "-");
 }
 
 function dashArray(dash: string | undefined, width: number): string {
@@ -33,31 +27,27 @@ function starPoints(w: number, h: number): string {
  * SVG for a native shape/line element. The renderer wraps this in an `.el`
  * positioned box; everything is drawn in the box's local coordinates.
  */
-export function renderShape(el: ShapeElement, theme: Theme): string {
+export function renderShape(el: ShapeElement, theme: Theme, markerId: string): string {
   const w = el.box.w;
   const h = el.box.h;
-  const lineLike = LINE_KINDS.has(el.shape);
+  const lineLike = isConnectorShape(el.shape) || el.shape === "polyline" || el.shape === "scribble";
   const fillRef = el.fill ?? (lineLike ? "none" : "accent1");
   const fill = fillRef === "none" ? "none" : resolveColor(fillRef, theme);
   const stroke = resolveColor(el.stroke?.color ?? "dk1", theme);
   const width = Math.max(0, el.stroke?.width ?? 2);
   const dash = dashArray(el.stroke?.dash, width);
   const arrow = el.arrow ?? (el.shape === "arrow" ? "end" : undefined);
-  const markerId = safeId(el.id);
   const common = `fill="${esc(fill)}" stroke="${esc(stroke)}" stroke-width="${width}"` +
     (dash ? ` stroke-dasharray="${dash}"` : "") +
     (lineLike ? ' stroke-linecap="round" stroke-linejoin="round"' : "");
-  const markerEnd = arrow === "end" || arrow === "both" ? ` marker-end="url(#arrow-end-${markerId})"` : "";
-  const markerStart = arrow === "start" || arrow === "both" ? ` marker-start="url(#arrow-start-${markerId})"` : "";
+  const markerEnd = arrow === "end" || arrow === "both" ? ` marker-end="url(#arrow-${markerId})"` : "";
+  const markerStart = arrow === "start" || arrow === "both" ? ` marker-start="url(#arrow-${markerId})"` : "";
   const markers = arrow
-    ? `<defs>
-        ${arrow === "end" || arrow === "both" ? `<marker id="arrow-end-${markerId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${esc(stroke)}"/></marker>` : ""}
-        ${arrow === "start" || arrow === "both" ? `<marker id="arrow-start-${markerId}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="${esc(stroke)}"/></marker>` : ""}
-      </defs>`
+    ? `<defs><marker id="arrow-${markerId}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${esc(stroke)}"/></marker></defs>`
     : "";
 
   let body = "";
-  switch (el.shape) {
+  switch (shapeGeometryKind(el)) {
     case "rect":
       body = `<rect x="0" y="0" width="${w}" height="${h}" ${common}/>`;
       break;
@@ -107,5 +97,5 @@ export function renderShape(el: ShapeElement, theme: Theme): string {
     ? `transform="translate(${el.flipH ? w : 0},${el.flipV ? h : 0}) scale(${el.flipH ? -1 : 1},${el.flipV ? -1 : 1})"`
     : "";
   const content = flip ? `<g ${flip}>${body}</g>` : body;
-  return `<svg class="shape-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(el.alt ?? el.shape)}">${markers}${content}</svg>`;
+  return `<svg class="shape-svg" viewBox="0 0 ${w || 1} ${h || 1}" preserveAspectRatio="none" role="img" aria-label="${esc(el.alt ?? el.shape)}">${markers}${content}</svg>`;
 }

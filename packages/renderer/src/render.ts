@@ -1,6 +1,7 @@
 import type {
   DeckBundle,
   Deck,
+  Element,
   Slide,
   Paragraph,
   Run,
@@ -16,6 +17,7 @@ import {
   findSlot,
   furnitureElements,
   resolveColor,
+  resolveSequence,
   slideLayout,
   type TextElement,
 } from "@carpenter/dialect";
@@ -119,12 +121,14 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
     ? `<img class="bgimg" src="${esc(resolve(bg.image))}" style="object-fit:${bg.fit ?? "fill"}">`
     : "";
 
-  const els = slide.elements.map((el, elIdx) => {
-    const pos = `position:absolute;left:${el.box.x}px;top:${el.box.y}px;width:${el.box.w}px;height:${el.box.h}px`;
-    const slot = el.type === "shape" ? undefined : findSlot(layout, el.slot);
-    const attrs =
-      `data-id="${esc(el.id)}" data-type="${el.type}" data-slide-idx="${slideIdx}" data-el-idx="${elIdx}"` +
-      (el.type !== "shape" && el.slot ? ` data-slot="${esc(el.slot)}"` : "");
+  function elementHtml(el: Element, attrs: string, markerId: string, part = false): string {
+    const { x, y, w, h } = el.box;
+    // A zero-span connector still needs an SVG viewport on both axes.
+    const width = el.type === "shape" && w === 0 ? 1 : w;
+    const height = el.type === "shape" && h === 0 ? 1 : h;
+    const pos = `position:absolute;left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+    const slot = "slot" in el ? findSlot(layout, el.slot) : undefined;
+    const cls = part ? "" : "el ";
 
     if (el.type === "image") {
       return `<div class="el" ${attrs} style="${pos}"><img src="${esc(resolve(el.src))}" alt="${esc(el.alt ?? "")}" style="width:100%;height:100%;object-fit:${el.fit ?? "fill"}"></div>`;
@@ -137,12 +141,26 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
       )}</div></div>`;
     }
     if (el.type === "shape") {
-      return `<div class="el el-shape" ${attrs} style="${pos}">${renderShape(el, theme)}</div>`;
+      return `<div class="${cls}el-shape" ${attrs} style="${pos}">${renderShape(el, theme, markerId)}</div>`;
     }
     if (el.type === "table") {
       return `<div class="el el-table" ${attrs} style="${pos}">${renderTable(el, theme)}</div>`;
     }
-    return textElementHtml(el, "el el-text", attrs, theme, slot?.style);
+    if (el.type === "sequenceDiagram") {
+      const sequence = resolveSequence({ ...el, box: { ...el.box, x: 0, y: 0 } });
+      const content = "elements" in sequence
+        ? sequence.elements.map((child, index) => elementHtml(child, "", `${markerId}-${index}`, true)).join("")
+        : "";
+      return `<div class="el" ${attrs} style="${pos}" role="group" aria-label="${esc(el.alt ?? "Sequence diagram")}">${content}</div>`;
+    }
+    return textElementHtml(el, `${cls}el-text`, attrs, theme, slot?.style);
+  }
+
+  const els = slide.elements.map((el, elIdx) => {
+    const attrs =
+      `data-id="${esc(el.id)}" data-type="${el.type}" data-slide-idx="${slideIdx}" data-el-idx="${elIdx}"` +
+      ("slot" in el && el.slot ? ` data-slot="${esc(el.slot)}"` : "");
+    return elementHtml(el, attrs, `${slideIdx}-${elIdx}`);
   }).join("");
 
   const furniture = furnitureElements(deck, slide, slideIdx)

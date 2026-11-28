@@ -3,12 +3,18 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_LAYOUTS,
   DEFAULT_THEME,
+  connectorGeometry,
   layoutPlaceholderElements,
+  resolveSequence,
   type ChartElement,
   type DeckBundle,
+  type SequenceDiagramElement,
+  type ShapeElement,
   type Slide,
 } from "@carpenter/dialect";
+import { renderSlide } from "@carpenter/renderer";
 import { writeDeck } from "@carpenter/writer";
+import { strFromU8, unzipSync } from "fflate";
 import { importPptx } from "../src/import/pptx.js";
 
 test("pptx import: theme, slides, names, text and native charts round-trip", () => {
@@ -121,4 +127,67 @@ test("pptx import: theme, slides, names, text and native charts round-trip", () 
   assert.ok(poly);
   assert.equal(poly!.type === "shape" ? poly!.points?.length : 0, 3);
   assert.deepEqual(s.transition, { type: "wipe", duration: 500, direction: "up" });
+});
+
+test("exact connectors share endpoints and arrow direction across preview, export and import", () => {
+  const horizontal: ShapeElement = {
+    id: "horizontal", type: "shape", shape: "arrow",
+    ...connectorGeometry({ x: 500.125, y: 200.25 }, { x: 120.375, y: 200.25 }),
+  };
+  const vertical: ShapeElement = {
+    id: "vertical", type: "shape", shape: "line", arrow: "start",
+    ...connectorGeometry({ x: 800, y: 501.5 }, { x: 800, y: 89.125 }),
+  };
+  const slide: Slide = { id: "s1", elements: [horizontal, vertical] };
+  const html = renderSlide(slide, 0);
+  assert.match(html, /width:379\.75px;height:1px.*?<g transform="translate\(379\.75,0\) scale\(-1,1\)"><line x1="0" y1="0" x2="379\.75" y2="0".*?marker-end=/);
+  assert.match(html, /width:1px;height:412\.375px.*?<g transform="translate\(0,412\.375\) scale\(1,-1\)"><line x1="0" y1="0" x2="0" y2="412\.375".*?marker-start=/);
+  const bytes = writeDeck({ manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] }, new Map());
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
+  assert.match(xml, /<a:xfrm flipH="1"><a:off x="1146572" y="1907381"\/><a:ext cx="3617119" cy="0"\/>/);
+  assert.match(xml, /<a:xfrm flipV="1"><a:off x="7620000" y="848916"\/><a:ext cx="0" cy="3927872"\/>/);
+  const imported = importPptx(bytes, "connectors.pptx").manifest.slides[0] as Slide;
+  for (const [index, source] of [horizontal, vertical].entries()) {
+    const target = imported.elements[index];
+    assert.equal(target?.type, "shape");
+    for (const axis of ["x", "y", "w", "h"] as const) {
+      assert.ok(Math.abs(target.box[axis] - source.box[axis]) < 1 / 9525);
+    }
+    assert.equal(target.flipH, source.flipH);
+    assert.equal(target.flipV, source.flipV);
+    assert.equal(target.arrow, index === 0 ? "end" : "start");
+  }
+});
+
+test("a sequence diagram renders once and exports as editable participants, labels, and message connectors", () => {
+  const diagram: SequenceDiagramElement = {
+    id: "seq", type: "sequenceDiagram", box: { x: 80, y: 140, w: 600, h: 300 },
+    sequence: {
+      participants: [{ id: "api", label: "API" }, { id: "cache", label: "Cache" }, { id: "worker", label: "Worker" }],
+      messages: [
+        { from: "api", to: "worker", label: "Read <jobs>" },
+        { from: "worker", to: "api", label: "OK", kind: "return" },
+        { from: "worker", to: "worker", label: "Commit" },
+      ],
+    },
+  };
+  const resolved = resolveSequence(diagram);
+  assert.ok("elements" in resolved);
+  const returnLine = resolved.elements.find((el) => el.id === "seq.message-2");
+  assert.equal(returnLine?.type, "shape");
+  assert.deepEqual(returnLine.box, { x: 180, y: 247, w: 400, h: 0 });
+  assert.equal(returnLine.flipH, true);
+  assert.equal(returnLine.stroke?.dash, "dash");
+  const slide: Slide = { id: "s1", elements: [diagram] };
+  const html = renderSlide(slide, 0);
+  assert.equal((html.match(/data-el-idx=/g) ?? []).length, 1);
+  assert.match(html, /data-type="sequenceDiagram"/);
+  assert.match(html, /Read &lt;jobs&gt;/);
+  assert.match(html, /left:100px;top:107px;width:400px;height:1px/);
+  const bytes = writeDeck({ manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] }, new Map());
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
+  assert.equal((xml.match(/<p:cxnSp>/g) ?? []).length, resolved.elements.filter((el) => el.type === "shape" && el.shape === "line").length);
+  assert.match(xml, /<a:t>Read &lt;jobs&gt;<\/a:t>/);
+  assert.match(xml, /<a:xfrm flipH="1"><a:off x="1714500" y="2352675"\/><a:ext cx="3810000" cy="0"\/>.*?<a:prstDash val="dash"\/>.*?<a:tailEnd type="triangle"/);
+  assert.doesNotMatch(xml, /<p:pic>/);
 });

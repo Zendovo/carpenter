@@ -6,13 +6,14 @@ import type {
   DeckFurniture,
   Diagnostic,
   PatchOp,
+  SequenceDiagramElement,
   ShapeElement,
   ShapeKind,
   Slide,
   TableElement,
   Transition,
 } from "@carpenter/dialect";
-import { checkDeck, deckLayouts, findLayout } from "@carpenter/dialect";
+import { checkDeck, connectorGeometry, deckLayouts, findLayout, isConnectorShape, subschemaErrors } from "@carpenter/dialect";
 import { randomUUID } from "node:crypto";
 import type { ProviderImage, ToolSpec } from "./provider.js";
 import {
@@ -215,6 +216,37 @@ export function toolSpecs(): ToolSpec[] {
       },
     },
     {
+      name: "add_sequence_diagram",
+      description: "Add an editable sequence diagram from ordered participants and messages. Use participant ids in from/to; self-messages loop back and return messages are dashed.",
+      parameters: {
+        type: "object",
+        properties: {
+          slide: slideRef,
+          participants: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { id: { type: "string" }, label: { type: "string" } },
+              required: ["id", "label"],
+            },
+          },
+          messages: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                from: { type: "string" }, to: { type: "string" }, label: { type: "string" },
+                kind: { type: "string", enum: ["call", "return"] },
+              },
+              required: ["from", "to", "label"],
+            },
+          },
+          box: { type: "object", description: "optional {x,y,w,h}; defaults to a centred 1080×500 box" },
+        },
+        required: ["slide", "participants", "messages"],
+      },
+    },
+    {
       name: "add_shape",
       description:
         "Add a native shape or line/connector to a slide. Filled shapes use preset geometry; line/arrow/elbow/curve export as native PowerPoint connectors; polyline/scribble export as custom-geometry freeforms.",
@@ -226,7 +258,9 @@ export function toolSpecs(): ToolSpec[] {
             type: "string",
             enum: ["rect", "roundRect", "ellipse", "triangle", "diamond", "hexagon", "star5", "line", "arrow", "elbow", "curve", "polyline", "scribble"],
           },
-          box: { type: "object", description: "{x,y,w,h} in stage px" },
+          box: { type: "object", description: "{x,y,w,h} in stage px; one span may be zero for a connector" },
+          from: { type: "object", description: "connector start {x,y} in stage px; use with to in place of box and flips" },
+          to: { type: "object", description: "connector end {x,y} in stage px; use with from" },
           fill: { type: "string", description: "theme color ref, #RRGGBB, or 'none'" },
           stroke: {
             type: "object",
@@ -241,7 +275,7 @@ export function toolSpecs(): ToolSpec[] {
           flipH: { type: "boolean" },
           flipV: { type: "boolean" },
         },
-        required: ["slide", "shape", "box"],
+        required: ["slide", "shape"],
       },
     },
     {
@@ -321,6 +355,12 @@ const SHAPE_KINDS = new Set<ShapeKind>([
   "polyline",
   "scribble",
 ]);
+
+function isStagePoint(value: unknown): value is { x: number; y: number } {
+  if (typeof value !== "object" || value === null) return false;
+  const { x, y } = value as { x?: unknown; y?: unknown };
+  return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y);
+}
 
 function deckSummary(p: ProjectState) {
   const slides = p.manifest.slides as Slide[];
@@ -677,6 +717,30 @@ export async function executeTool(
         };
       }
 
+      case "add_sequence_diagram": {
+        const target = resolveSlide(p, asRef(args.slide));
+        if (!target) return { ok: false, summary: `slide not found: ${JSON.stringify(args.slide)}` };
+        if (!Array.isArray(args.participants) || !Array.isArray(args.messages)) {
+          return { ok: false, summary: "BAD_ARGS: provide participants and messages arrays" };
+        }
+        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        let id = "sequence-1";
+        for (let n = 2; used.has(id); n++) id = `sequence-${n}`;
+        const el: SequenceDiagramElement = {
+          id, type: "sequenceDiagram", role: "diagram",
+          box: (args.box ?? { x: 100, y: 150, w: 1080, h: 500 }) as Box,
+          sequence: { participants: args.participants, messages: args.messages },
+        };
+        const errors = subschemaErrors("sequenceDiagramElement", el);
+        if (errors.length) return { ok: false, summary: `BAD_ARGS: ${errors.join("; ")}` };
+        const ops: PatchOp[] = [{ op: "add", path: "/elements/-", value: el }];
+        const r = tryApplyPatch(p, target.slide.id, ops, "agent");
+        await emit({ type: "diagnostics", items: r.diags });
+        if (!r.ok) return { ok: false, summary: `REJECTED by checker — fix and retry:\n${errorsJson(r.diags)}` };
+        await emit({ type: "patch_applied", scope: "slide", slideId: target.slide.id, ops, actor: "agent" });
+        return { ok: true, summary: `ADDED sequence diagram '${id}' to ${target.slide.id}.${diagNote(r.diags)}` };
+      }
+
       case "add_shape": {
         const target = resolveSlide(p, asRef(args.slide));
         if (!target) return { ok: false, summary: `slide not found: ${JSON.stringify(args.slide)}` };
@@ -684,13 +748,31 @@ export async function executeTool(
         if (!SHAPE_KINDS.has(kind)) {
           return { ok: false, summary: `BAD_ARGS: unknown shape '${String(args.shape)}'` };
         }
-        const rawBox = (args.box ?? { x: 440, y: 240, w: 400, h: 240 }) as Box;
-        const box: Box = {
-          x: Math.round(Number(rawBox.x) || 0),
-          y: Math.round(Number(rawBox.y) || 0),
-          w: Math.round(Number(rawBox.w) || 200),
-          h: Math.round(Number(rawBox.h) || 120),
-        };
+        const connector = isConnectorShape(kind);
+        let geometry: Pick<ShapeElement, "box" | "flipH" | "flipV">;
+        if (args.from !== undefined || args.to !== undefined) {
+          if (!connector || !isStagePoint(args.from) || !isStagePoint(args.to) ||
+              args.box !== undefined || args.flipH !== undefined || args.flipV !== undefined) {
+            return { ok: false, summary: "BAD_ARGS: for a connector, provide both from and to as numeric points, or provide box and optional flips" };
+          }
+          geometry = connectorGeometry(args.from, args.to);
+        } else {
+          const rawBox = (args.box ?? { x: 440, y: 240, w: 400, h: 240 }) as Box;
+          geometry = {
+            box: connector ? {
+              x: Number(rawBox.x ?? 0), y: Number(rawBox.y ?? 0),
+              w: Number(rawBox.w ?? 200), h: Number(rawBox.h ?? 120),
+            } : {
+              x: Math.round(Number(rawBox.x) || 0), y: Math.round(Number(rawBox.y) || 0),
+              w: Math.round(Number(rawBox.w) || 200), h: Math.round(Number(rawBox.h) || 120),
+            },
+            ...(args.flipH ? { flipH: true } : {}),
+            ...(args.flipV ? { flipV: true } : {}),
+          };
+        }
+        if (connector && !Object.values(geometry.box).every(Number.isFinite)) {
+          return { ok: false, summary: "BAD_ARGS: connector coordinates and spans must be finite numbers" };
+        }
         const points = Array.isArray(args.points)
           ? (args.points as { x: number; y: number }[]).map((pt) => ({ x: Number(pt.x), y: Number(pt.y) }))
           : undefined;
@@ -708,7 +790,7 @@ export async function executeTool(
           id,
           type: "shape",
           role: filled ? "shape" : "line",
-          box,
+          ...geometry,
           shape: kind,
           fill: (args.fill as string | undefined) ?? (filled ? "accent1" : "none"),
           stroke: {
@@ -718,8 +800,6 @@ export async function executeTool(
           },
           ...(kind === "arrow" ? { arrow: "end" as const } : {}),
           ...(args.arrow ? { arrow: args.arrow as "end" | "start" | "both" } : {}),
-          ...(args.flipH ? { flipH: true } : {}),
-          ...(args.flipV ? { flipV: true } : {}),
           ...(points ? { points } : {}),
           alt: kind,
         };

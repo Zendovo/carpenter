@@ -23,6 +23,7 @@ const TOOL_ICONS: Record<string, string> = {
   add_chart: "bar_chart",
   add_table: "table_chart",
   add_shape: "category",
+  add_sequence_diagram: "schema",
   set_transition: "animation",
   inspect_slide: "visibility",
   inspect_deck: "grid_view",

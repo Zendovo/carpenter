@@ -155,6 +155,7 @@ export interface ShapeElement {
   id: string;
   type: "shape";
   role?: string;
+  /** Line, arrow, elbow, and curve boxes may have one zero span. */
   box: Box;
   shape: ShapeKind;
   fill?: ColorRef | "none";
@@ -239,7 +240,37 @@ export interface TableElement {
   ext?: Record<string, unknown>;
 }
 
-export type Element = TextElement | ImageElement | ChartElement | ShapeElement | TableElement;
+export interface SequenceParticipant {
+  id: string;
+  label: string;
+}
+
+export interface SequenceMessage {
+  from: string;
+  to: string;
+  label: string;
+  /** Return messages use dashed connectors. */
+  kind?: "call" | "return";
+}
+
+export interface SequenceDiagramSpec {
+  /** The array order determines left-to-right placement. */
+  participants: SequenceParticipant[];
+  /** The array order determines top-to-bottom placement. */
+  messages: SequenceMessage[];
+}
+
+export interface SequenceDiagramElement {
+  id: string;
+  type: "sequenceDiagram";
+  role?: string;
+  box: Box;
+  sequence: SequenceDiagramSpec;
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type Element = TextElement | ImageElement | ChartElement | ShapeElement | TableElement | SequenceDiagramElement;
 
 export type TransitionType = "none" | "fade" | "push" | "wipe" | "zoom";
 

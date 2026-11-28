@@ -186,6 +186,39 @@ test("agent tool: add_shape and set_transition mutate native slide state", async
   assert.equal(store.slideDocsOf(p)[0]!.doc.transition, undefined);
 });
 
+test("agent tools insert exact connectors and validate sequences before committing", async () => {
+  const p = store.createProject("Native diagrams");
+  const ctx = { p, emit: () => {} };
+  const vertical = await tools.executeTool("add_shape", {
+    slide: 1, shape: "arrow", from: { x: 400.25, y: 450 }, to: { x: 400.25, y: 300 },
+  }, ctx);
+  assert.ok(vertical.ok, vertical.summary);
+  const horizontal = await tools.executeTool("add_shape", {
+    slide: 1, shape: "line", box: { x: 200, y: 280, w: 100, h: 0 },
+  }, ctx);
+  assert.ok(horizontal.ok, horizontal.summary);
+  const shapes = slidesOf(p)[0]!.elements.filter((el) => el.type === "shape");
+  assert.deepEqual(shapes[0]?.box, { x: 400.25, y: 300, w: 0, h: 150 });
+  assert.equal(shapes[0]?.flipV, true);
+  assert.equal(shapes[1]?.box.h, 0);
+
+  const participants = [{ id: "a", label: "Client" }, { id: "b", label: "Server" }];
+  const bad = await tools.executeTool("add_sequence_diagram", {
+    slide: 1, participants, messages: [{ from: "a", to: "bad", label: "Request" }],
+  }, ctx);
+  assert.equal(bad.ok, false);
+  assert.match(bad.summary, /unknown participant/);
+  assert.equal(p.undoStack.length, 2);
+  const added = await tools.executeTool("add_sequence_diagram", {
+    slide: 1, participants, messages: [{ from: "a", to: "b", label: "Request" }],
+  }, ctx);
+  assert.ok(added.ok, added.summary);
+  const sequence = slidesOf(p)[0]!.elements.find((el) => el.type === "sequenceDiagram");
+  assert.deepEqual(sequence?.sequence.participants, participants);
+  assert.equal(store.tryUndo(p).ok, true);
+  assert.ok(!slidesOf(p)[0]!.elements.some((el) => el.type === "sequenceDiagram"));
+});
+
 test("themes/layouts: seeded decks, layout slides, and theme switching", () => {
   const p = store.createProject("Themed");
   assert.equal(p.manifest.theme?.name, "Studio Light");

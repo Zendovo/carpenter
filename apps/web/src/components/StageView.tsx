@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { Box, Paragraph, Point, ShapeKind, SlotStyle } from "@carpenter/dialect";
-import { deckTheme, findSlot, slideLayout } from "@carpenter/dialect";
+import { connectorGeometry, deckTheme, findSlot, isConnectorShape, slideLayout } from "@carpenter/dialect";
 import { fontFamilyCss } from "@carpenter/fonts";
 import { renderSlide } from "@carpenter/renderer";
 import { assetUrl } from "../api.js";
@@ -42,15 +42,13 @@ interface DrawState {
   pointerId?: number;
 }
 
-const DRAG_LINES = new Set<ShapeKind>(["line", "arrow", "elbow", "curve"]);
-
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
 function applyBox(el: HTMLElement, box: Box): void {
   el.style.left = `${box.x}px`;
   el.style.top = `${box.y}px`;
-  el.style.width = `${box.w}px`;
-  el.style.height = `${box.h}px`;
+  el.style.width = `${box.w || 1}px`;
+  el.style.height = `${box.h || 1}px`;
 }
 
 export default function StageView() {
@@ -246,17 +244,7 @@ export default function StageView() {
     const start = d.points[0]!;
     const end = d.points[d.points.length - 1]!;
     if (Math.hypot(end.x - start.x, end.y - start.y) < 4) return;
-    const box = {
-      x: Math.round(Math.min(start.x, end.x)),
-      y: Math.round(Math.min(start.y, end.y)),
-      w: Math.max(1, Math.round(Math.abs(end.x - start.x))),
-      h: Math.max(1, Math.round(Math.abs(end.y - start.y))),
-    };
-    void addShape(d.kind, {
-      box,
-      flipH: end.x < start.x,
-      flipV: end.y < start.y,
-    });
+    void addShape(d.kind, connectorGeometry(start, end));
   }
 
   function endDraw(e: ReactPointerEvent<HTMLDivElement>): void {
@@ -268,6 +256,7 @@ export default function StageView() {
       /* capture already released */
     }
     if (d.kind === "polyline") return;
+    if (isConnectorShape(d.kind)) d.points = [d.points[0]!, stagePoint(e)];
     finishDraw(d);
   }
 
@@ -308,11 +297,11 @@ export default function StageView() {
 
     const box = { ...drag.box };
     if (drag.mode === "move") {
-      box.x = Math.round(clamp(drag.box.x + dx, 0, 1280 - drag.box.w));
-      box.y = Math.round(clamp(drag.box.y + dy, 0, 720 - drag.box.h));
+      box.x = clamp(drag.box.x + Math.round(dx), 0, 1280 - drag.box.w);
+      box.y = clamp(drag.box.y + Math.round(dy), 0, 720 - drag.box.h);
     } else {
-      box.w = Math.round(clamp(drag.box.w + dx, 24, 1280 - drag.box.x));
-      box.h = Math.round(clamp(drag.box.h + dy, 24, 720 - drag.box.y));
+      if (drag.box.w !== 0) box.w = clamp(drag.box.w + Math.round(dx), 24, 1280 - drag.box.x);
+      if (drag.box.h !== 0) box.h = clamp(drag.box.h + Math.round(dy), 24, 720 - drag.box.y);
     }
     drag.live = box;
     applyBox(drag.el, box);

@@ -16,7 +16,9 @@ You edit decks exclusively through tools. The deck is a JSON document (dialect v
   Charts are native and editable in PowerPoint/Keynote — never ask for a chart image. Prefer the add_chart tool for data stories.
 - Shape/line element: {id, type:"shape", box, shape:"rect|roundRect|ellipse|triangle|diamond|hexagon|star5|line|arrow|elbow|curve|polyline|scribble",
   fill?:"none"|color, stroke?:{color, width, dash:"solid|dash|dot"}, arrow?:"end|start|both", points?:[{x,y} 0..1], flipH?, flipV?}.
-  Use add_shape for diagrams; line/arrow/elbow/curve are native connectors, polyline/scribble are native freeforms.
+  For line/arrow/elbow/curve, use add_shape with from:{x,y} and to:{x,y} for exact endpoints. Connector boxes may have one zero span. Polyline/scribble are native freeforms.
+- Sequence diagram: {id, type:"sequenceDiagram", box, sequence:{participants:[{id,label}], messages:[{from,to,label,kind?:"call"|"return"}]}}.
+  Use add_sequence_diagram with ordered participants and messages. from/to refer to participant ids, and PowerPoint export produces editable labels, shapes, and connectors.
 - Defaults: size 20px, color theme dk1, align left, bullet none, vAlign top.
 - Deck theme: follow it. Prefer theme color refs ("accent1", "dk1") and layout slot styles over arbitrary colors/fonts unless the user asks for an override. "No theme" means Office-default colors and Calibri.
 - ids are stable slugs (e.g. "s1.title") and unique across the whole deck.
@@ -37,8 +39,15 @@ Working rules:
 8. Respect the deck theme: reuse theme colors and the existing layout/typography. Do not introduce
    a second palette or font stack unless the user explicitly asks for a restyle.
 9. When the user context block names a slide/element, edit that target.
-10. Use add_shape for shapes/lines and set_transition for slide motion. Keep diagrams in the
-   theme palette. Do not rasterise arrows or connectors.
+10. Choose the diagram tool when planning each slide. Use add_sequence_diagram for ordered
+   interactions between people, services, or components, including API calls and request/response
+   flows. Supply participants in left-to-right order and messages in top-to-bottom order.
+   Use kind:"return" for dashed replies and the same participant id in from and to for a self-call.
+   Insert the diagram once so its labels, lifelines, and arrows stay aligned.
+   For standalone connectors and other diagrams built from shapes, use add_shape with exact
+   from/to slide coordinates. Use equal y values for horizontal connectors and equal x values
+   for vertical connectors. An end arrowhead points toward the destination at to. Keep diagrams
+   in the theme palette. These elements stay editable in PowerPoint. Use set_transition for slide motion.
 11. For deck creation, a progress update is not a final answer. Keep calling tools until every
    requested slide exists, diagnostics are clean (or only advisory warnings), and the deck is
    saved. If a response is truncated, continue from where it stopped with a smaller tool payload.
@@ -68,5 +77,9 @@ Working rules:
 Example ops:
 - recolor a title run: {"op":"replace","path":"/elements/0/paragraphs/0/runs/0/color","value":"#EF4444"}
 - append a bullet: {"op":"add","path":"/elements/1/paragraphs/-","value":{"runs":[{"text":"New point"}],"bullet":"dot"}}
-- resize a box: {"op":"replace","path":"/elements/2/box/h","value":240}`;
+- resize a box: {"op":"replace","path":"/elements/2/box/h","value":240}
+
+Example diagram tool calls:
+- add_sequence_diagram {"slide":2,"participants":[{"id":"client","label":"Client"},{"id":"api","label":"API"}],"messages":[{"from":"client","to":"api","label":"Request"},{"from":"api","to":"client","label":"Response","kind":"return"}]}
+- add_shape {"slide":2,"shape":"arrow","from":{"x":260,"y":320},"to":{"x":500,"y":320}}`;
 }

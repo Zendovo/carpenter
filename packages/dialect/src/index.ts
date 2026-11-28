@@ -2,6 +2,8 @@ export * from "./types.js";
 export * from "./theme.js";
 export * from "./furniture.js";
 export * from "./chart.js";
+export * from "./connector.js";
+export * from "./sequence.js";
 export * from "./check.js";
 export * from "./patch.js";
 export * from "./fix.js";

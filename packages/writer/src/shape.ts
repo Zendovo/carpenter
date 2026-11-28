@@ -1,8 +1,8 @@
 import type { ShapeElement, Theme } from "@carpenter/dialect";
+import { isConnectorShape, shapeGeometryKind } from "@carpenter/dialect";
 import { emu, esc } from "./xml.js";
 import { fillXml } from "./theme-build.js";
 
-const CONNECTORS = new Set(["line", "arrow", "elbow", "curve"]);
 const FREEHAND = new Set(["polyline", "scribble"]);
 
 function dashXml(dash: string | undefined): string {
@@ -28,15 +28,21 @@ function lineXml(el: ShapeElement, theme: Theme): string {
 }
 
 function fillBlock(el: ShapeElement, theme: Theme): string {
-  const lineLike = CONNECTORS.has(el.shape) || FREEHAND.has(el.shape);
+  const lineLike = isConnectorShape(el.shape) || FREEHAND.has(el.shape);
   if (lineLike || el.fill === "none") return `<a:noFill/>`;
   return `<a:solidFill>${fillXml(el.fill ?? "accent1", theme)}</a:solidFill>`;
 }
 
 function xfrm(el: ShapeElement): string {
   const flip = `${el.flipH ? ' flipH="1"' : ""}${el.flipV ? ' flipV="1"' : ""}`;
-  return `<a:xfrm${flip}><a:off x="${emu(el.box.x)}" y="${emu(el.box.y)}"/>` +
-    `<a:ext cx="${emu(el.box.w)}" cy="${emu(el.box.h)}"/></a:xfrm>`;
+  const { x, y, w, h } = el.box;
+  const left = emu(x);
+  const top = emu(y);
+  const connector = isConnectorShape(el.shape);
+  const width = connector ? emu(x + w) - left : emu(w);
+  const height = connector ? emu(y + h) - top : emu(h);
+  return `<a:xfrm${flip}><a:off x="${left}" y="${top}"/>` +
+    `<a:ext cx="${width}" cy="${height}"/></a:xfrm>`;
 }
 
 function customGeom(el: ShapeElement): string {
@@ -57,11 +63,12 @@ function customGeom(el: ShapeElement): string {
 }
 
 function prstGeom(el: ShapeElement): string {
+  const shape = shapeGeometryKind(el);
   const prst =
-    el.shape === "elbow" ? "bentConnector3" :
-    el.shape === "curve" ? "curvedConnector3" :
-    el.shape === "line" || el.shape === "arrow" ? "line" :
-    el.shape;
+    shape === "elbow" ? "bentConnector3" :
+    shape === "curve" ? "curvedConnector3" :
+    shape === "arrow" ? "line" :
+    shape;
   return `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>`;
 }
 
@@ -77,7 +84,7 @@ export function shapeXml(el: ShapeElement, id: number, theme: Theme): string {
       `<p:spPr>${xfrm(el)}${customGeom(el)}${fillBlock(el, theme)}${lineXml(el, theme)}</p:spPr></p:sp>`;
   }
 
-  if (CONNECTORS.has(el.shape)) {
+  if (isConnectorShape(el.shape)) {
     return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
       `<p:spPr>${xfrm(el)}${prstGeom(el)}<a:noFill/>${lineXml(el, theme)}</p:spPr></p:cxnSp>`;
   }

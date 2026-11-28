@@ -5,6 +5,7 @@ import type { Deck, Slide, Element, TextElement, ImageElement } from "./types.js
 import { CANVAS } from "./types.js";
 import { deckLayouts, findLayout, slideLayout } from "./theme.js";
 import { furnitureElements } from "./furniture.js";
+import { resolveSequence } from "./sequence.js";
 import type { PatchOp } from "./patch.js";
 
 export type Level = "error" | "warning";
@@ -98,14 +99,17 @@ function geometryStage(bundle: DeckBundle, overlapThreshold: number): Diagnostic
   const diags: Diagnostic[] = [];
   bundle.slideDocs.forEach((sd, i) => {
     sd.doc.elements.forEach((el, j) => {
+      if (!el.box) return;
       const { x, y, w, h } = el.box;
       if (x < 0 || y < 0 || x + w > CANVAS.w || y + h > CANVAS.h) {
         const fixes: PatchOp[] = [];
+        const fixedX = Math.max(0, Math.min(x, CANVAS.w - Math.min(1, w)));
+        const fixedY = Math.max(0, Math.min(y, CANVAS.h - Math.min(1, h)));
         fixBox(j, fixes, {
-          x: Math.max(0, Math.min(x, CANVAS.w - 1)),
-          y: Math.max(0, Math.min(y, CANVAS.h - 1)),
-          w: Math.min(w, CANVAS.w - Math.max(0, x)),
-          h: Math.min(h, CANVAS.h - Math.max(0, y)),
+          x: fixedX,
+          y: fixedY,
+          w: Math.min(w, CANVAS.w - fixedX),
+          h: Math.min(h, CANVAS.h - fixedY),
         });
         diags.push({
           level: "error",
@@ -134,6 +138,7 @@ function geometryStage(bundle: DeckBundle, overlapThreshold: number): Diagnostic
         const eb = sd.doc.elements[b]!;
         const A = ea.box;
         const B = eb.box;
+        if (!A || !B) continue;
         const ix = Math.max(0, Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x));
         const iy = Math.max(0, Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y));
         const inter = ix * iy;
@@ -226,6 +231,14 @@ function shapeStage(bundle: DeckBundle): Diagnostic[] {
   const diags: Diagnostic[] = [];
   bundle.slideDocs.forEach((sd, i) => {
     sd.doc.elements.forEach((el) => {
+      if (el.type === "sequenceDiagram") {
+        if (subschemaErrors("sequenceDiagramElement", el).length > 0) return;
+        const layout = resolveSequence(el);
+        if ("error" in layout) {
+          diags.push({ level: "error", code: "SEQUENCE_LAYOUT", slide: i, target: el.id, message: layout.error, fixes: [] });
+        }
+        return;
+      }
       if (el.type !== "shape") return;
       if ((el.shape === "polyline" || el.shape === "scribble") && (!el.points || el.points.length < 2)) {
         diags.push({
@@ -300,7 +313,7 @@ function layoutStage(bundle: DeckBundle): Diagnostic[] {
     const layout = slideLayout(bundle.manifest, slide);
     const used = new Map<string, string>();
     for (const el of slide.elements) {
-      if (el.type === "shape" || !el.slot) continue;
+      if (!("slot" in el) || !el.slot) continue;
       if (!layout?.slots.some((s) => s.id === el.slot)) {
         diags.push({
           level: "error",
