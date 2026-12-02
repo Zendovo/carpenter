@@ -5,7 +5,8 @@ import {
   effectiveBackground,
   furnitureElements,
   isDarkColor,
-  resolveSequence,
+  isDiagram,
+  resolveDiagram,
   type ChartElement,
   type DeckBundle,
   type Element,
@@ -260,10 +261,10 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
       }
       if (el.type === "shape") return shapeXml(el, shapeId++, theme);
       if (el.type === "table") return tableXml(el, shapeId++, theme);
-      if (el.type === "sequenceDiagram") {
-        const sequence = resolveSequence(el);
-        if ("error" in sequence) throw new Error(`Sequence diagram '${el.id}': ${sequence.error}`);
-        return sequence.elements.map((child) => child.type === "shape"
+      if (isDiagram(el)) {
+        const diagram = resolveDiagram(el);
+        if ("error" in diagram) throw new Error(`Diagram '${el.id}': ${diagram.error}`);
+        return diagram.elements.map((child) => child.type === "shape"
           ? shapeXml(child, shapeId++, theme)
           : textSp(child, shapeId++, theme, undefined, true)).join("");
       }

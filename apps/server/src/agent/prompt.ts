@@ -19,6 +19,8 @@ You edit decks exclusively through tools. The deck is a JSON document (dialect v
   For line/arrow/elbow/curve, use add_shape with from:{x,y} and to:{x,y} for exact endpoints. Connector boxes may have one zero span. Polyline/scribble are native freeforms.
 - Sequence diagram: {id, type:"sequenceDiagram", box, sequence:{participants:[{id,label}], messages:[{from,to,label,kind?:"call"|"return"}]}}.
   Use add_sequence_diagram with ordered participants and messages. from/to refer to participant ids, and PowerPoint export produces editable labels, shapes, and connectors.
+- Flowchart: {id, type:"flowchart", box, flowchart:{nodes:[{id,label,kind?:"process"|"decision"|"terminator",box}], edges:[{from,to,label?,fromSide?,toSide?}]}}.
+  Node boxes are fractions of the enclosing flowchart box. Edges are routed between node sides.
 - Defaults: size 20px, color theme dk1, align left, bullet none, vAlign top.
 - Deck theme: follow it. Prefer theme color refs ("accent1", "dk1") and layout slot styles over arbitrary colors/fonts unless the user asks for an override. "No theme" means Office-default colors and Calibri.
 - ids are stable slugs (e.g. "s1.title") and unique across the whole deck.
@@ -44,6 +46,10 @@ Working rules:
    flows. Supply participants in left-to-right order and messages in top-to-bottom order.
    Use kind:"return" for dashed replies and the same participant id in from and to for a self-call.
    Insert the diagram once so its labels, lifelines, and arrows stay aligned.
+   Use add_flowchart for steps, decisions, and branches. Place the nodes with normalized boxes,
+   leave space for routing and edge labels, and specify edges by node id. Omit fromSide and toSide
+   so Carpenter can pick sides unless a particular side matters to the diagram. To move a node
+   in an existing flowchart, patch its box. Carpenter recalculates connected edges.
    For standalone connectors and other diagrams built from shapes, use add_shape with exact
    from/to slide coordinates. Use equal y values for horizontal connectors and equal x values
    for vertical connectors. An end arrowhead points toward the destination at to. Keep diagrams
@@ -81,5 +87,6 @@ Example ops:
 
 Example diagram tool calls:
 - add_sequence_diagram {"slide":2,"participants":[{"id":"client","label":"Client"},{"id":"api","label":"API"}],"messages":[{"from":"client","to":"api","label":"Request"},{"from":"api","to":"client","label":"Response","kind":"return"}]}
+- add_flowchart {"slide":2,"nodes":[{"id":"ready","label":"Ready?","kind":"decision","box":{"x":0.1,"y":0.3,"w":0.22,"h":0.24}},{"id":"ship","label":"Ship","box":{"x":0.66,"y":0.31,"w":0.22,"h":0.22}}],"edges":[{"from":"ready","to":"ship","label":"Yes"}]}
 - add_shape {"slide":2,"shape":"arrow","from":{"x":260,"y":320},"to":{"x":500,"y":320}}`;
 }

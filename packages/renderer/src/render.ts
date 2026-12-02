@@ -16,8 +16,9 @@ import {
   effectiveTextColor,
   findSlot,
   furnitureElements,
+  isDiagram,
   resolveColor,
-  resolveSequence,
+  resolveDiagram,
   slideLayout,
   type TextElement,
 } from "@carpenter/dialect";
@@ -146,12 +147,13 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
     if (el.type === "table") {
       return `<div class="el el-table" ${attrs} style="${pos}">${renderTable(el, theme)}</div>`;
     }
-    if (el.type === "sequenceDiagram") {
-      const sequence = resolveSequence({ ...el, box: { ...el.box, x: 0, y: 0 } });
-      const content = "elements" in sequence
-        ? sequence.elements.map((child, index) => elementHtml(child, "", `${markerId}-${index}`, true)).join("")
+    if (isDiagram(el)) {
+      const diagram = resolveDiagram({ ...el, box: { ...el.box, x: 0, y: 0 } });
+      const content = "elements" in diagram
+        ? diagram.elements.map((child, index) => elementHtml(child, "", `${markerId}-${index}`, true)).join("")
         : "";
-      return `<div class="el" ${attrs} style="${pos}" role="group" aria-label="${esc(el.alt ?? "Sequence diagram")}">${content}</div>`;
+      const label = el.alt ?? (el.type === "flowchart" ? "Flowchart" : "Sequence diagram");
+      return `<div class="el" ${attrs} style="${pos}" role="group" aria-label="${esc(label)}">${content}</div>`;
     }
     return textElementHtml(el, `${cls}el-text`, attrs, theme, slot?.style);
   }

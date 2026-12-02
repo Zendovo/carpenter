@@ -39,6 +39,7 @@ const MUTATION_TOOLS = new Set([
   "add_table",
   "add_shape",
   "add_sequence_diagram",
+  "add_flowchart",
   "set_transition",
 ]);
 

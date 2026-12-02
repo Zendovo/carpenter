@@ -136,7 +136,8 @@
         { "$ref": "#/$defs/chartElement" },
         { "$ref": "#/$defs/shapeElement" },
         { "$ref": "#/$defs/tableElement" },
-        { "$ref": "#/$defs/sequenceDiagramElement" }
+        { "$ref": "#/$defs/sequenceDiagramElement" },
+        { "$ref": "#/$defs/flowchartElement" }
       ]
     },
 
@@ -293,6 +294,72 @@
         }
       },
       "required": ["participants", "messages"],
+      "additionalProperties": false
+    },
+
+    "flowchartElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "flowchart" },
+        "role": { "type": "string", "maxLength": 40 },
+        "box": { "$ref": "#/$defs/box" },
+        "flowchart": { "$ref": "#/$defs/flowchart" },
+        "alt": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "flowchart"],
+      "additionalProperties": false
+    },
+
+    "flowchart": {
+      "type": "object",
+      "properties": {
+        "nodes": {
+          "type": "array", "minItems": 1, "maxItems": 24,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/$defs/slug" },
+              "label": { "type": "string", "pattern": "\\S", "maxLength": 160 },
+              "kind": { "enum": ["process", "decision", "terminator"] },
+              "box": { "$ref": "#/$defs/relativeBox" }
+            },
+            "required": ["id", "label", "box"],
+            "additionalProperties": false
+          }
+        },
+        "edges": {
+          "type": "array", "maxItems": 48,
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": { "$ref": "#/$defs/slug" },
+              "to": { "$ref": "#/$defs/slug" },
+              "fromSide": { "$ref": "#/$defs/flowchartSide" },
+              "toSide": { "$ref": "#/$defs/flowchartSide" },
+              "label": { "type": "string", "pattern": "\\S", "maxLength": 160 }
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["nodes", "edges"],
+      "additionalProperties": false
+    },
+
+    "flowchartSide": { "enum": ["top", "right", "bottom", "left"] },
+
+    "relativeBox": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      },
+      "required": ["x", "y", "w", "h"],
       "additionalProperties": false
     },
 

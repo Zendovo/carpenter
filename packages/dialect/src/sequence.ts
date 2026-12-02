@@ -1,8 +1,6 @@
 import { connectorGeometry } from "./connector.js";
-import type { Box, SequenceDiagramElement, ShapeElement, TextElement } from "./types.js";
-
-type SequencePrimitive = ShapeElement | TextElement;
-type SequenceLayout = { elements: SequencePrimitive[] } | { error: string };
+import { diagramLabel, labelHeight, wrapLabel, type DiagramLayout, type DiagramPrimitive } from "./diagram-label.js";
+import type { Box, SequenceDiagramElement } from "./types.js";
 
 const PARTICIPANT_SIZE = 16;
 const MESSAGE_SIZE = 15;
@@ -11,28 +9,8 @@ const LABEL_GAP = 6;
 const LOOP_HEIGHT = 18;
 const BOTTOM_GAP = 16;
 
-function wrapLabel(text: string, width: number, size: number): string[] {
-  // Reserve a full em per character so the layout can run without font measurement.
-  const capacity = Math.max(1, Math.floor(width / size));
-  const lines: string[] = [];
-  let remaining = [...text.trim().replace(/\s+/gu, " ")];
-  while (remaining.length > capacity) {
-    const space = remaining.lastIndexOf(" ", capacity);
-    const end = space > 0 ? space : capacity;
-    lines.push(remaining.slice(0, end).join(""));
-    remaining = remaining.slice(end);
-    if (remaining[0] === " ") remaining.shift();
-  }
-  lines.push(remaining.join(""));
-  return lines;
-}
-
-function labelHeight(lines: string[], size: number): number {
-  return Math.ceil(lines.length * size * 1.3) + 4;
-}
-
 /** Expand a sequence into editable slide primitives within its box. */
-export function resolveSequence(el: SequenceDiagramElement): SequenceLayout {
+export function resolveSequence(el: SequenceDiagramElement): DiagramLayout {
   const { participants, messages } = el.sequence;
   const { x, y, w, h } = el.box;
   const column = w / participants.length;
@@ -69,12 +47,9 @@ export function resolveSequence(el: SequenceDiagramElement): SequenceLayout {
   const requiredHeight = rowTop - y + BOTTOM_GAP;
   if (h < requiredHeight) return { error: `participants and messages need a box at least ${Math.ceil(requiredHeight)}px high` };
 
-  const elements: SequencePrimitive[] = [];
+  const elements: DiagramPrimitive[] = [];
   function label(id: string, box: Box, lines: string[], size: number, bold = false): void {
-    elements.push({
-      id: `${el.id}.${id}`, type: "text", box, vAlign: "middle",
-      paragraphs: lines.map((text) => ({ align: "center", runs: [{ text, size, bold }] })),
-    });
+    elements.push(diagramLabel(`${el.id}.${id}`, box, lines, size, bold));
   }
   function line(id: string, x1: number, y1: number, x2: number, y2: number, dash: "solid" | "dash" | "dot", arrow?: "end"): void {
     if (x1 === x2 && y1 === y2) return;

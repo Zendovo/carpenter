@@ -6,6 +6,7 @@ import {
   applyPatches,
   checkDeck,
   connectorGeometry,
+  resolveFlowchart,
   fixableErrors,
   subschemaErrors,
   DEFAULT_LAYOUTS,
@@ -16,6 +17,7 @@ import {
   type Deck,
   type DeckBundle,
   type Diagnostic,
+  type FlowchartElement,
   type SequenceDiagramElement,
   type Slide,
 } from "../src/index.js";
@@ -84,6 +86,41 @@ test("sequence validation rejects duplicate participants, missing references, an
   assert.match(check(missing)[0]!.message, /unknown participant 'missing'/);
   assert.match(check({ ...diagram, box: { ...diagram.box, w: 100 } })[0]!.message, /px wide/);
   assert.match(check({ ...diagram, box: { ...diagram.box, h: 50 } })[0]!.message, /px high/);
+});
+
+test("flowchart validation rejects unsafe placement and invalid or blocked edge endpoints", () => {
+  const flowchart: FlowchartElement = {
+    id: "flow", type: "flowchart", box: { x: 100, y: 130, w: 800, h: 480 },
+    flowchart: {
+      nodes: [
+        { id: "a", label: "Start", box: { x: 0, y: 0.2, w: 0.2, h: 0.2 } },
+        { id: "b", label: "Done", box: { x: 0.6, y: 0.2, w: 0.2, h: 0.2 } },
+      ],
+      edges: [{ from: "a", to: "b" }],
+    },
+  };
+  const check = (el: FlowchartElement) => checkDeck(bundleOf([{ id: "s1", elements: [el] }]));
+  assert.deepEqual(check(flowchart), []);
+  const missing = structuredClone(flowchart);
+  missing.flowchart.edges[0]!.to = "missing";
+  assert.match(check(missing)[0]!.message, /unknown node 'missing'/);
+  const overlap = structuredClone(flowchart);
+  overlap.flowchart.nodes[1]!.box.x = 0.1;
+  assert.match(check(overlap)[0]!.message, /nodes 'b' and 'a' overlap/);
+  const outside = structuredClone(flowchart);
+  outside.flowchart.nodes[1]!.box.x = 0.9;
+  assert.match(check(outside)[0]!.message, /exceeds the diagram box/);
+  const blocked = structuredClone(flowchart);
+  blocked.flowchart.edges[0]!.fromSide = "left";
+  assert.match(check(blocked)[0]!.message, /has no clear route/);
+
+  const cycle = structuredClone(flowchart);
+  cycle.flowchart.edges = [{ from: "b", to: "b", fromSide: "top", toSide: "right" }];
+  const layout = resolveFlowchart(cycle);
+  assert.ok("elements" in layout);
+  const segments = layout.elements.filter((el) => el.type === "shape" && el.shape === "line");
+  assert.ok(segments.length >= 4);
+  assert.equal(segments.filter((el) => el.arrow === "end").length, 1);
 });
 
 test("ID_DUP: ids must be unique across the deck", () => {

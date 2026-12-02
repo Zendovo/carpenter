@@ -219,6 +219,25 @@ test("agent tools insert exact connectors and validate sequences before committi
   assert.ok(!slidesOf(p)[0]!.elements.some((el) => el.type === "sequenceDiagram"));
 });
 
+test("agent tool: add_flowchart inserts one validated diagram and rejects bad edges", async () => {
+  const p = store.createProject("Flowchart tool");
+  const ctx = { p, emit: () => {} };
+  const nodes = [
+    { id: "start", label: "Start", kind: "terminator", box: { x: 0.08, y: 0.15, w: 0.2, h: 0.2 } },
+    { id: "step", label: "Do work", box: { x: 0.62, y: 0.15, w: 0.25, h: 0.2 } },
+  ];
+  const bad = await tools.executeTool("add_flowchart", { slide: 1, nodes, edges: [{ from: "start", to: "missing" }] }, ctx);
+  assert.equal(bad.ok, false);
+  assert.match(bad.summary, /unknown node/);
+  assert.equal(p.undoStack.length, 0);
+  const edges = [{ from: "start", to: "step", label: "Next" }];
+  const added = await tools.executeTool("add_flowchart", { slide: 1, nodes, edges }, ctx);
+  assert.ok(added.ok, added.summary);
+  const diagram = slidesOf(p)[0]!.elements.find((el) => el.type === "flowchart");
+  assert.deepEqual(diagram?.flowchart, { nodes, edges });
+  assert.equal(p.undoStack.length, 1);
+});
+
 test("themes/layouts: seeded decks, layout slides, and theme switching", () => {
   const p = store.createProject("Themed");
   assert.equal(p.manifest.theme?.name, "Studio Light");

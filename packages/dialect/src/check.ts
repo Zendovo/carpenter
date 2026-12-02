@@ -5,7 +5,7 @@ import type { Deck, Slide, Element, TextElement, ImageElement } from "./types.js
 import { CANVAS } from "./types.js";
 import { deckLayouts, findLayout, slideLayout } from "./theme.js";
 import { furnitureElements } from "./furniture.js";
-import { resolveSequence } from "./sequence.js";
+import { isDiagram, resolveDiagram } from "./diagram.js";
 import type { PatchOp } from "./patch.js";
 
 export type Level = "error" | "warning";
@@ -231,11 +231,12 @@ function shapeStage(bundle: DeckBundle): Diagnostic[] {
   const diags: Diagnostic[] = [];
   bundle.slideDocs.forEach((sd, i) => {
     sd.doc.elements.forEach((el) => {
-      if (el.type === "sequenceDiagram") {
-        if (subschemaErrors("sequenceDiagramElement", el).length > 0) return;
-        const layout = resolveSequence(el);
+      if (isDiagram(el)) {
+        if (subschemaErrors(`${el.type}Element`, el).length > 0) return;
+        const layout = resolveDiagram(el);
         if ("error" in layout) {
-          diags.push({ level: "error", code: "SEQUENCE_LAYOUT", slide: i, target: el.id, message: layout.error, fixes: [] });
+          const code = el.type === "flowchart" ? "FLOWCHART_LAYOUT" : "SEQUENCE_LAYOUT";
+          diags.push({ level: "error", code, slide: i, target: el.id, message: layout.error, fixes: [] });
         }
         return;
       }

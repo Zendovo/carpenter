@@ -5,6 +5,7 @@ import type {
   ChartSpec,
   DeckFurniture,
   Diagnostic,
+  FlowchartElement,
   PatchOp,
   SequenceDiagramElement,
   ShapeElement,
@@ -244,6 +245,42 @@ export function toolSpecs(): ToolSpec[] {
           box: { type: "object", description: "optional {x,y,w,h}; defaults to a centred 1080×500 box" },
         },
         required: ["slide", "participants", "messages"],
+      },
+    },
+    {
+      name: "add_flowchart",
+      description: "Add an editable flowchart with process, decision, or terminator nodes. Connect node ids and let Carpenter route right-angle arrows around the nodes.",
+      parameters: {
+        type: "object",
+        properties: {
+          slide: slideRef,
+          box: { type: "object", description: "optional slide box {x,y,w,h} in px; defaults to 1080×500" },
+          nodes: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" }, label: { type: "string" },
+                kind: { type: "string", enum: ["process", "decision", "terminator"] },
+                box: { type: "object", description: "{x,y,w,h} as fractions of the flowchart box, each 0..1" },
+              },
+              required: ["id", "label", "box"],
+            },
+          },
+          edges: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                from: { type: "string" }, to: { type: "string" }, label: { type: "string" },
+                fromSide: { type: "string", enum: ["top", "right", "bottom", "left"] },
+                toSide: { type: "string", enum: ["top", "right", "bottom", "left"] },
+              },
+              required: ["from", "to"],
+            },
+          },
+        },
+        required: ["slide", "nodes", "edges"],
       },
     },
     {
@@ -739,6 +776,30 @@ export async function executeTool(
         if (!r.ok) return { ok: false, summary: `REJECTED by checker — fix and retry:\n${errorsJson(r.diags)}` };
         await emit({ type: "patch_applied", scope: "slide", slideId: target.slide.id, ops, actor: "agent" });
         return { ok: true, summary: `ADDED sequence diagram '${id}' to ${target.slide.id}.${diagNote(r.diags)}` };
+      }
+
+      case "add_flowchart": {
+        const target = resolveSlide(p, asRef(args.slide));
+        if (!target) return { ok: false, summary: `slide not found: ${JSON.stringify(args.slide)}` };
+        if (!Array.isArray(args.nodes) || !Array.isArray(args.edges)) {
+          return { ok: false, summary: "BAD_ARGS: provide nodes and edges arrays" };
+        }
+        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        let id = "flowchart-1";
+        for (let n = 2; used.has(id); n++) id = `flowchart-${n}`;
+        const el: FlowchartElement = {
+          id, type: "flowchart", role: "diagram",
+          box: (args.box ?? { x: 100, y: 150, w: 1080, h: 500 }) as Box,
+          flowchart: { nodes: args.nodes, edges: args.edges },
+        };
+        const errors = subschemaErrors("flowchartElement", el);
+        if (errors.length) return { ok: false, summary: `BAD_ARGS: ${errors.join("; ")}` };
+        const ops: PatchOp[] = [{ op: "add", path: "/elements/-", value: el }];
+        const r = tryApplyPatch(p, target.slide.id, ops, "agent");
+        await emit({ type: "diagnostics", items: r.diags });
+        if (!r.ok) return { ok: false, summary: `REJECTED by checker — fix and retry:\n${errorsJson(r.diags)}` };
+        await emit({ type: "patch_applied", scope: "slide", slideId: target.slide.id, ops, actor: "agent" });
+        return { ok: true, summary: `ADDED flowchart '${id}' to ${target.slide.id}.${diagNote(r.diags)}` };
       }
 
       case "add_shape": {

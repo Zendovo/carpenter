@@ -4,6 +4,8 @@ export * from "./furniture.js";
 export * from "./chart.js";
 export * from "./connector.js";
 export * from "./sequence.js";
+export * from "./flowchart.js";
+export * from "./diagram.js";
 export * from "./check.js";
 export * from "./patch.js";
 export * from "./fix.js";

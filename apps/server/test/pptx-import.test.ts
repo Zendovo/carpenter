@@ -5,9 +5,11 @@ import {
   DEFAULT_THEME,
   connectorGeometry,
   layoutPlaceholderElements,
+  resolveFlowchart,
   resolveSequence,
   type ChartElement,
   type DeckBundle,
+  type FlowchartElement,
   type SequenceDiagramElement,
   type ShapeElement,
   type Slide,
@@ -190,4 +192,49 @@ test("a sequence diagram renders once and exports as editable participants, labe
   assert.match(xml, /<a:t>Read &lt;jobs&gt;<\/a:t>/);
   assert.match(xml, /<a:xfrm flipH="1"><a:off x="1714500" y="2352675"\/><a:ext cx="3810000" cy="0"\/>.*?<a:prstDash val="dash"\/>.*?<a:tailEnd type="triangle"/);
   assert.doesNotMatch(xml, /<p:pic>/);
+});
+
+test("a flowchart attaches an orthogonal route at both node edges, avoiding obstacles in both outputs", () => {
+  const flowchart: FlowchartElement = {
+    id: "flow", type: "flowchart", box: { x: 100, y: 140, w: 800, h: 480 },
+    flowchart: {
+      nodes: [
+        { id: "start", label: "Ready?", kind: "decision", box: { x: 0.05, y: 0.4, w: 0.25, h: 0.2 } },
+        { id: "block", label: "Other step", box: { x: 0.4, y: 0.35, w: 0.2, h: 0.3 } },
+        { id: "end", label: "Done", kind: "terminator", box: { x: 0.8, y: 0.4, w: 0.15, h: 0.2 } },
+      ],
+      edges: [{ from: "start", to: "end", fromSide: "right", toSide: "left", label: "Yes" }],
+    },
+  };
+  const layout = resolveFlowchart(flowchart);
+  assert.ok("elements" in layout, "error" in layout && layout.error);
+  const segments = layout.elements.filter((el) => el.type === "shape" && el.shape === "line");
+  assert.ok(segments.length > 1);
+  const ends = (line: ShapeElement) => {
+    const { x, y, w, h } = line.box;
+    return [
+      { x: x + (line.flipH ? w : 0), y: y + (line.flipV ? h : 0) },
+      { x: x + (line.flipH ? 0 : w), y: y + (line.flipV ? 0 : h) },
+    ];
+  };
+  assert.deepEqual(ends(segments[0]!)[0], { x: 340, y: 380 });
+  assert.deepEqual(ends(segments.at(-1)!)[1], { x: 740, y: 380 });
+  assert.equal(segments.at(-1)?.arrow, "end");
+  for (const [index, line] of segments.entries()) {
+    const { x, y, w, h } = line.box;
+    assert.ok(w === 0 || h === 0);
+    assert.ok(x + w <= 420 || x >= 580 || y + h <= 308 || y >= 452, "crossed the middle node");
+    if (index) assert.deepEqual(ends(segments[index - 1]!)[1], ends(line)[0]);
+  }
+  const slide: Slide = { id: "s1", elements: [flowchart] };
+  const html = renderSlide(slide, 0);
+  assert.match(html, /data-type="flowchart"/);
+  assert.match(html, />Yes<\/span>/);
+  assert.equal((html.match(/<line /g) ?? []).length, segments.length);
+  const bytes = writeDeck({ manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] }, new Map());
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
+  assert.match(xml, /<a:prstGeom prst="diamond"/);
+  assert.match(xml, /<a:t>Yes<\/a:t>/);
+  assert.equal((xml.match(/<p:cxnSp>/g) ?? []).length, segments.length);
+  assert.equal((xml.match(/<a:tailEnd type="triangle"/g) ?? []).length, 1);
 });

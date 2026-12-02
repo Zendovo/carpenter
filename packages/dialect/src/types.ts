@@ -270,7 +270,41 @@ export interface SequenceDiagramElement {
   ext?: Record<string, unknown>;
 }
 
-export type Element = TextElement | ImageElement | ChartElement | ShapeElement | TableElement | SequenceDiagramElement;
+export type FlowchartSide = "top" | "right" | "bottom" | "left";
+
+export interface FlowchartNode {
+  id: string;
+  label: string;
+  kind?: "process" | "decision" | "terminator";
+  /** Box coordinates and dimensions relative to the diagram, in 0..1. */
+  box: Box;
+}
+
+export interface FlowchartEdge {
+  from: string;
+  to: string;
+  fromSide?: FlowchartSide;
+  toSide?: FlowchartSide;
+  label?: string;
+}
+
+export interface FlowchartSpec {
+  nodes: FlowchartNode[];
+  edges: FlowchartEdge[];
+}
+
+export interface FlowchartElement {
+  id: string;
+  type: "flowchart";
+  role?: string;
+  box: Box;
+  flowchart: FlowchartSpec;
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type DiagramElement = SequenceDiagramElement | FlowchartElement;
+export type Element = TextElement | ImageElement | ChartElement | ShapeElement | TableElement | DiagramElement;
 
 export type TransitionType = "none" | "fade" | "push" | "wipe" | "zoom";
 
