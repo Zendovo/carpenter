@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { checkDeck, type Deck, type DeckFurniture, type Slide } from "@carpenter/dialect";
+import { checkDeck, slideImageSources, type Deck, type DeckFurniture, type Slide } from "@carpenter/dialect";
 import {
   adoptProject,
   createProject,
@@ -221,8 +221,7 @@ projectRoutes.post("/projects/import", async (c) => {
   const assets = new Map<string, ProjectAsset>();
   const srcs = new Set<string>();
   for (const s of slides) {
-    if (s.bg?.image) srcs.add(s.bg.image);
-    for (const el of s.elements) if (el.type === "image") srcs.add(el.src);
+    for (const src of slideImageSources(s)) srcs.add(src);
   }
   for (const src of srcs) {
     if (src.startsWith("data:")) continue;

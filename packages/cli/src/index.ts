@@ -4,6 +4,7 @@ import {
   applyDiagnosticFixes,
   checkDeck,
   fixableErrors,
+  slideImageSources,
   type Deck,
   type DeckBundle,
   type Diagnostic,
@@ -44,8 +45,7 @@ function collectAssets(bundle: DeckBundle, dir: string): Map<string, Asset> {
   const assets = new Map<string, Asset>();
   const srcs = new Set<string>();
   for (const sd of bundle.slideDocs) {
-    if (sd.doc.bg?.image) srcs.add(sd.doc.bg.image);
-    for (const el of sd.doc.elements) if (el.type === "image") srcs.add(el.src);
+    for (const src of slideImageSources(sd.doc)) srcs.add(src);
   }
   for (const src of srcs) {
     const inline = dataUriAsset(src);

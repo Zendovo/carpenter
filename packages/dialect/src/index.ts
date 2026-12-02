@@ -6,6 +6,7 @@ export * from "./connector.js";
 export * from "./sequence.js";
 export * from "./flowchart.js";
 export * from "./diagram.js";
+export * from "./composition.js";
 export * from "./check.js";
 export * from "./patch.js";
 export * from "./fix.js";

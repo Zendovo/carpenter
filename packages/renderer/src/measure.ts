@@ -79,6 +79,17 @@ export function measureStage(stage: HTMLElement, slide: Slide, opts: MeasureOpts
         }
       }
     }
+    if (el.dataset.type === "composition") {
+      el.querySelectorAll<HTMLElement>("[data-composed-text]").forEach((child) => {
+        const overflow = Math.max(child.scrollHeight - child.clientHeight, child.scrollWidth - child.clientWidth);
+        if (overflow > 1) {
+          out.push({
+            level: "error", code: "TEXT_OVERFLOW", slide: opts.slideIdx, target: id,
+            message: `child '${child.dataset.composedText}' overflows by ~${overflow}px`, fixes: [],
+          });
+        }
+      });
+    }
     if (el.dataset.type === "table" && diagram.type === "table") {
       el.querySelectorAll<HTMLElement>("td").forEach((cell) => {
         const over = cell.scrollHeight - cell.clientHeight;

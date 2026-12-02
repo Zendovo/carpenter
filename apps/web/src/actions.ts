@@ -1,6 +1,7 @@
 import {
   THEME_PRESETS,
   isConnectorShape,
+  walkElements,
   type Box,
   type ChartElement,
   type ChartSpec,
@@ -50,7 +51,7 @@ function slug(name: string): string {
 }
 
 function uniqueId(slides: Slide[], base: string): string {
-  const used = new Set(slides.flatMap((s) => s.elements.map((e) => e.id)));
+  const used = new Set(slides.flatMap((s) => Array.from(walkElements(s.elements), (e) => e.id)));
   let id = `img-${base}`;
   for (let n = 2; used.has(id); n++) id = `img-${base}-${n}`;
   return id;
@@ -150,7 +151,7 @@ export async function addChart(chart: ChartSpec): Promise<void> {
   const doc = st.slideDocs[st.activeSlide]?.doc;
   if (!doc) return;
 
-  const used = new Set(st.slideDocs.flatMap((sd) => sd.doc.elements.map((e) => e.id)));
+  const used = new Set(st.slideDocs.flatMap((sd) => Array.from(walkElements(sd.doc.elements), (e) => e.id)));
   let n = 1;
   while (used.has(`chart-${n}`)) n++;
   const el: ChartElement = {
@@ -188,7 +189,7 @@ export async function addShape(
   const doc = st.slideDocs[st.activeSlide]?.doc;
   if (!doc) return;
 
-  const used = new Set(st.slideDocs.flatMap((sd) => sd.doc.elements.map((e) => e.id)));
+  const used = new Set(st.slideDocs.flatMap((sd) => Array.from(walkElements(sd.doc.elements), (e) => e.id)));
   let n = 1;
   while (used.has(`shape-${n}`)) n++;
 

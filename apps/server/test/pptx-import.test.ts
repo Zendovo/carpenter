@@ -9,6 +9,7 @@ import {
   resolveSequence,
   type ChartElement,
   type DeckBundle,
+  type CompositionElement,
   type FlowchartElement,
   type SequenceDiagramElement,
   type ShapeElement,
@@ -237,4 +238,31 @@ test("a flowchart attaches an orthogonal route at both node edges, avoiding obst
   assert.match(xml, /<a:t>Yes<\/a:t>/);
   assert.equal((xml.match(/<p:cxnSp>/g) ?? []).length, segments.length);
   assert.equal((xml.match(/<a:tailEnd type="triangle"/g) ?? []).length, 1);
+});
+
+test("a grid with a styled container shares boxes across HTML and native PowerPoint", () => {
+  const grid: CompositionElement = {
+    id: "grid", type: "composition", box: { x: 100, y: 80, w: 420, h: 200 }, padding: 10,
+    layout: { kind: "grid", columns: 2, gap: 20 },
+    children: [
+      { id: "card", type: "composition", box: { x: 0, y: 0, w: 100, h: 90 }, padding: 8,
+        layout: { kind: "container" }, fill: "accent1",
+        children: [{ id: "label", type: "text", box: { x: 0, y: 0, w: 60, h: 30 }, paragraphs: [{ runs: [{ text: "Inside" }] }] }] },
+      { id: "photo", type: "image", src: "assets/picture.png", box: { x: 0, y: 0, w: 100, h: 80 } },
+    ],
+  };
+  const slide: Slide = { id: "s1", elements: [grid] };
+  const html = renderSlide(slide, 0);
+  assert.equal((html.match(/data-el-idx=/g) ?? []).length, 1);
+  assert.match(html, /left:220px;top:10px;width:190px;height:180px.*?src="assets\/picture.png"/);
+  assert.match(html, /data-composed-text="label".*?left:8px;top:8px;width:174px;height:164px/);
+
+  const asset = { mime: "image/png", bytes: Uint8Array.from([1, 2, 3, 4]) };
+  const bundle: DeckBundle = { manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] };
+  const files = unzipSync(writeDeck(bundle, new Map([["assets/picture.png", asset]])));
+  assert.deepEqual(files["ppt/media/image1.png"], asset.bytes);
+  const xml = strFromU8(files["ppt/slides/slide1.xml"]!);
+  assert.match(xml, /<a:off x="1047750" y="857250"\/><a:ext cx="1809750" cy="1714500"\/>.*?<a:schemeClr val="accent1"/);
+  assert.match(xml, /<a:off x="1123950" y="933450"\/><a:ext cx="1657350" cy="1562100"\/>.*?<a:t>Inside<\/a:t>/);
+  assert.match(xml, /<p:pic>.*?<a:off x="3048000" y="857250"\/><a:ext cx="1809750" cy="1714500"\/>/);
 });

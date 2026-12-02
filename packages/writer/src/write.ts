@@ -6,6 +6,7 @@ import {
   furnitureElements,
   isDarkColor,
   isDiagram,
+  resolveComposition,
   resolveDiagram,
   type ChartElement,
   type DeckBundle,
@@ -250,7 +251,7 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
     const r = background.image ? alloc(background.image) : null;
     const bg = bgXml(background, r?.rId ?? null, r?.asset ?? null, theme);
 
-    const shapes = slide.elements.map((el: Element) => {
+    function elementXml(el: Element): string {
       if (el.type === "text") return textSp(el, shapeId++, theme, slotFor(el.slot));
       if (el.type === "chart") {
         const index = chartParts.length + 1;
@@ -261,6 +262,12 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
       }
       if (el.type === "shape") return shapeXml(el, shapeId++, theme);
       if (el.type === "table") return tableXml(el, shapeId++, theme);
+      if (el.type === "composition") {
+        const composition = resolveComposition(el);
+        if ("error" in composition) throw new Error(`Composition '${el.id}': ${composition.error}`);
+        const backdrop = composition.backdrop ? shapeXml(composition.backdrop, shapeId++, theme) : "";
+        return backdrop + composition.children.map(elementXml).join("");
+      }
       if (isDiagram(el)) {
         const diagram = resolveDiagram(el);
         if ("error" in diagram) throw new Error(`Diagram '${el.id}': ${diagram.error}`);
@@ -271,7 +278,8 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
       const { rId, asset } = alloc(el.src);
       if (!rId) return "";
       return picXml(el, shapeId++, rId, asset!, slotFor(el.slot));
-    }).join("");
+    }
+    const shapes = slide.elements.map(elementXml).join("");
     const furniture = furnitureElements(bundle.manifest, slide, slideIdx)
       .map((el) => textSp(el, shapeId++, theme))
       .join("");

@@ -10,7 +10,7 @@ import {
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { carpenterHome } from "./home.js";
 import { imageSize } from "@carpenter/writer";
-import type { Deck, Slide } from "@carpenter/dialect";
+import { slideImageSources, type Deck, type Slide } from "@carpenter/dialect";
 import type { ProjectDocument } from "../documents/types.js";
 import type { ProjectAsset, ProjectState } from "./store.js";
 
@@ -149,8 +149,7 @@ function loadAssets(id: string, manifest: Deck): Map<string, ProjectAsset> {
   const srcs = new Set<string>();
   for (const s of manifest.slides) {
     if (typeof s === "string") continue;
-    if (s.bg?.image) srcs.add(s.bg.image);
-    for (const el of s.elements) if (el.type === "image") srcs.add(el.src);
+    for (const src of slideImageSources(s)) srcs.add(src);
   }
 
   for (const src of srcs) {

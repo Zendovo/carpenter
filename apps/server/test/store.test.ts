@@ -238,6 +238,23 @@ test("agent tool: add_flowchart inserts one validated diagram and rejects bad ed
   assert.equal(p.undoStack.length, 1);
 });
 
+test("agent tool: add_composition validates child ids used by later insertions", async () => {
+  const p = store.createProject("Composition tool");
+  const ctx = { p, emit: () => {} };
+  const args = {
+    slide: 1, box: { x: 50, y: 200, w: 400, h: 180 }, layout: { kind: "container" }, padding: 10,
+    children: [{ id: "shape-1", type: "shape", shape: "rect", box: { x: 0, y: 0, w: 100, h: 80 } }],
+  };
+  const added = await tools.executeTool("add_composition", args, ctx);
+  assert.ok(added.ok, added.summary);
+  const duplicate = await tools.executeTool("add_composition", args, ctx);
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.summary, /already used/);
+  const shape = await tools.executeTool("add_shape", { slide: 1, shape: "rect" }, ctx);
+  assert.ok(shape.ok, shape.summary);
+  assert.ok(slidesOf(p)[0]!.elements.some((el) => el.id === "shape-2"));
+});
+
 test("themes/layouts: seeded decks, layout slides, and theme switching", () => {
   const p = store.createProject("Themed");
   assert.equal(p.manifest.theme?.name, "Studio Light");

@@ -3,6 +3,7 @@ import type {
   Box,
   ChartElement,
   ChartSpec,
+  CompositionElement,
   DeckFurniture,
   Diagnostic,
   FlowchartElement,
@@ -14,7 +15,7 @@ import type {
   TableElement,
   Transition,
 } from "@carpenter/dialect";
-import { checkDeck, connectorGeometry, deckLayouts, findLayout, isConnectorShape, subschemaErrors } from "@carpenter/dialect";
+import { checkDeck, connectorGeometry, deckLayouts, findLayout, isConnectorShape, subschemaErrors, walkElements } from "@carpenter/dialect";
 import { randomUUID } from "node:crypto";
 import type { ProviderImage, ToolSpec } from "./provider.js";
 import {
@@ -284,6 +285,29 @@ export function toolSpecs(): ToolSpec[] {
       },
     },
     {
+      name: "add_composition",
+      description: "Add an editable row, column, grid, positioned group, or single-child container. It can contain ordinary slide elements, diagrams, and nested compositions.",
+      parameters: {
+        type: "object",
+        properties: {
+          slide: slideRef,
+          box: { type: "object", description: "outer box {x,y,w,h} in slide pixels" },
+          layout: {
+            type: "object",
+            description: "{kind:'row'|'column', gap?, wrap?, align?, justify?}, {kind:'grid', columns, gap?, align?}, {kind:'group'}, or {kind:'container', align?}",
+          },
+          padding: { type: "number", description: "uniform inset in pixels" },
+          fill: { type: "string", description: "background color, theme slot, or 'none'" },
+          stroke: { type: "object", description: "optional border {color?,width?,dash?}" },
+          children: {
+            type: "array", items: { type: "object" },
+            description: "complete Carpenter elements including unique ids. For groups, child x and y are relative to the padded origin. In other kinds the layout supplies positions.",
+          },
+        },
+        required: ["slide", "box", "layout", "children"],
+      },
+    },
+    {
       name: "add_shape",
       description:
         "Add a native shape or line/connector to a slide. Filled shapes use preset geometry; line/arrow/elbow/curve export as native PowerPoint connectors; polyline/scribble export as custom-geometry freeforms.",
@@ -397,6 +421,10 @@ function isStagePoint(value: unknown): value is { x: number; y: number } {
   if (typeof value !== "object" || value === null) return false;
   const { x, y } = value as { x?: unknown; y?: unknown };
   return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y);
+}
+
+function elementIds(p: ProjectState): Set<string> {
+  return new Set((p.manifest.slides as Slide[]).flatMap((slide) => Array.from(walkElements(slide.elements), (el) => el.id)));
 }
 
 function deckSummary(p: ProjectState) {
@@ -666,7 +694,7 @@ export async function executeTool(
         if (typeof args.chart !== "object" || args.chart === null) {
           return { ok: false, summary: "BAD_ARGS: chart must be an object" };
         }
-        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        const used = elementIds(p);
         let id = "chart-1";
         for (let n = 2; used.has(id); n++) id = `chart-${n}`;
         const box =
@@ -722,7 +750,7 @@ export async function executeTool(
           Array.from({ length: columns }, (_, i) => ({ text: String(row[i] ?? "") })),
         );
 
-        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        const used = elementIds(p);
         let id = "table-1";
         for (let n = 2; used.has(id); n++) id = `table-${n}`;
 
@@ -760,7 +788,7 @@ export async function executeTool(
         if (!Array.isArray(args.participants) || !Array.isArray(args.messages)) {
           return { ok: false, summary: "BAD_ARGS: provide participants and messages arrays" };
         }
-        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        const used = elementIds(p);
         let id = "sequence-1";
         for (let n = 2; used.has(id); n++) id = `sequence-${n}`;
         const el: SequenceDiagramElement = {
@@ -784,7 +812,7 @@ export async function executeTool(
         if (!Array.isArray(args.nodes) || !Array.isArray(args.edges)) {
           return { ok: false, summary: "BAD_ARGS: provide nodes and edges arrays" };
         }
-        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        const used = elementIds(p);
         let id = "flowchart-1";
         for (let n = 2; used.has(id); n++) id = `flowchart-${n}`;
         const el: FlowchartElement = {
@@ -800,6 +828,31 @@ export async function executeTool(
         if (!r.ok) return { ok: false, summary: `REJECTED by checker — fix and retry:\n${errorsJson(r.diags)}` };
         await emit({ type: "patch_applied", scope: "slide", slideId: target.slide.id, ops, actor: "agent" });
         return { ok: true, summary: `ADDED flowchart '${id}' to ${target.slide.id}.${diagNote(r.diags)}` };
+      }
+
+      case "add_composition": {
+        const target = resolveSlide(p, asRef(args.slide));
+        if (!target) return { ok: false, summary: `slide not found: ${JSON.stringify(args.slide)}` };
+        if (!Array.isArray(args.children)) return { ok: false, summary: "BAD_ARGS: provide an array of children" };
+        const used = elementIds(p);
+        for (const child of walkElements(args.children)) used.add(child.id);
+        let id = "composition-1";
+        for (let n = 2; used.has(id); n++) id = `composition-${n}`;
+        const el = {
+          id, type: "composition", box: args.box, layout: args.layout, children: args.children,
+          ...(args.padding !== undefined ? { padding: args.padding } : {}),
+          ...(args.fill !== undefined ? { fill: args.fill } : {}),
+          ...(args.stroke !== undefined ? { stroke: args.stroke } : {}),
+        };
+        const errors = subschemaErrors("compositionElement", el);
+        if (errors.length) return { ok: false, summary: `BAD_ARGS: ${errors.join("; ")}` };
+        const composition = el as CompositionElement;
+        const ops: PatchOp[] = [{ op: "add", path: "/elements/-", value: composition }];
+        const r = tryApplyPatch(p, target.slide.id, ops, "agent");
+        await emit({ type: "diagnostics", items: r.diags });
+        if (!r.ok) return { ok: false, summary: `REJECTED by checker — fix and retry:\n${errorsJson(r.diags)}` };
+        await emit({ type: "patch_applied", scope: "slide", slideId: target.slide.id, ops, actor: "agent" });
+        return { ok: true, summary: `ADDED ${composition.layout.kind} '${id}' to ${target.slide.id}.${diagNote(r.diags)}` };
       }
 
       case "add_shape": {
@@ -840,7 +893,7 @@ export async function executeTool(
         if ((kind === "polyline" || kind === "scribble") && (!points || points.length < 2)) {
           return { ok: false, summary: "BAD_ARGS: polyline/scribble need at least two normalised points" };
         }
-        const used = new Set((p.manifest.slides as Slide[]).flatMap((s) => s.elements.map((e) => e.id)));
+        const used = elementIds(p);
         let id = "shape-1";
         for (let n = 2; used.has(id); n++) id = `shape-${n}`;
         const filled = FILLED_SHAPES.has(kind);

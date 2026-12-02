@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { checkDeck, type Slide } from "@carpenter/dialect";
+import { checkDeck, slideImageSources, type Slide } from "@carpenter/dialect";
 import { bundleOf, getProject, tryRedo, tryUndo } from "../state/store.js";
 import { dataUriAsset, writeDeck, type Asset } from "@carpenter/writer";
 
@@ -21,11 +21,7 @@ opRoutes.post("/projects/:id/export", (c) => {
 
   const assets = new Map<string, Asset>();
   for (const s of p.manifest.slides as Slide[]) {
-    const srcs = [
-      s.bg?.image,
-      ...s.elements.map((el) => (el.type === "image" ? el.src : undefined)),
-    ].filter((x): x is string => !!x);
-    for (const src of srcs) {
+    for (const src of slideImageSources(s)) {
       const asset = src.startsWith("data:") ? dataUriAsset(src) : p.assets.get(src);
       if (!asset) {
         return c.json(

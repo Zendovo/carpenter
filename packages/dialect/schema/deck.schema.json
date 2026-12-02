@@ -137,7 +137,8 @@
         { "$ref": "#/$defs/shapeElement" },
         { "$ref": "#/$defs/tableElement" },
         { "$ref": "#/$defs/sequenceDiagramElement" },
-        { "$ref": "#/$defs/flowchartElement" }
+        { "$ref": "#/$defs/flowchartElement" },
+        { "$ref": "#/$defs/compositionElement" }
       ]
     },
 
@@ -217,15 +218,7 @@
         "fill": {
           "oneOf": [{ "$ref": "#/$defs/colorRef" }, { "const": "none" }]
         },
-        "stroke": {
-          "type": "object",
-          "properties": {
-            "color": { "$ref": "#/$defs/colorRef" },
-            "width": { "type": "number", "minimum": 0, "maximum": 50 },
-            "dash": { "enum": ["solid", "dash", "dot"] }
-          },
-          "additionalProperties": false
-        },
+        "stroke": { "$ref": "#/$defs/shapeStroke" },
         "arrow": { "enum": ["end", "start", "both"] },
         "flipH": { "type": "boolean" },
         "flipV": { "type": "boolean" },
@@ -244,6 +237,81 @@
       "else": { "properties": { "box": { "$ref": "#/$defs/box" } } },
       "additionalProperties": false
     },
+
+    "shapeStroke": {
+      "type": "object",
+      "properties": {
+        "color": { "$ref": "#/$defs/colorRef" },
+        "width": { "type": "number", "minimum": 0, "maximum": 50 },
+        "dash": { "enum": ["solid", "dash", "dot"] }
+      },
+      "additionalProperties": false
+    },
+
+    "compositionElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "composition" },
+        "role": { "type": "string", "maxLength": 40 },
+        "box": { "$ref": "#/$defs/box" },
+        "layout": { "$ref": "#/$defs/compositionLayout" },
+        "padding": { "type": "number", "minimum": 0 },
+        "fill": { "oneOf": [{ "$ref": "#/$defs/colorRef" }, { "const": "none" }] },
+        "stroke": { "$ref": "#/$defs/shapeStroke" },
+        "children": {
+          "type": "array", "minItems": 1,
+          "items": { "$ref": "#/$defs/element" }
+        },
+        "alt": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "layout", "children"],
+      "if": { "properties": { "layout": { "properties": { "kind": { "const": "container" } } } } },
+      "then": { "properties": { "children": { "maxItems": 1 } } },
+      "additionalProperties": false
+    },
+
+    "compositionLayout": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "enum": ["row", "column"] },
+            "gap": { "type": "number", "minimum": 0 },
+            "wrap": { "type": "boolean" },
+            "align": { "$ref": "#/$defs/layoutAlignment" },
+            "justify": { "enum": ["start", "center", "end", "space-between"] }
+          },
+          "required": ["kind"], "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "grid" },
+            "columns": { "type": "integer", "minimum": 1 },
+            "gap": { "type": "number", "minimum": 0 },
+            "align": { "$ref": "#/$defs/layoutAlignment" }
+          },
+          "required": ["kind", "columns"], "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "kind": { "const": "group" } },
+          "required": ["kind"], "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "container" },
+            "align": { "$ref": "#/$defs/layoutAlignment" }
+          },
+          "required": ["kind"], "additionalProperties": false
+        }
+      ]
+    },
+
+    "layoutAlignment": { "enum": ["start", "center", "end", "stretch"] },
 
     "sequenceDiagramElement": {
       "type": "object",

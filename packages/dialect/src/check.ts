@@ -6,6 +6,7 @@ import { CANVAS } from "./types.js";
 import { deckLayouts, findLayout, slideLayout } from "./theme.js";
 import { furnitureElements } from "./furniture.js";
 import { isDiagram, resolveDiagram } from "./diagram.js";
+import { resolveComposition, walkElements } from "./composition.js";
 import type { PatchOp } from "./patch.js";
 
 export type Level = "error" | "warning";
@@ -69,24 +70,24 @@ function schemaStage(bundle: DeckBundle): Diagnostic[] {
 }
 
 function idStage(bundle: DeckBundle): Diagnostic[] {
-  const seen = new Map<string, { slide: number; el: number }>();
+  const seen = new Map<string, number>();
   const diags: Diagnostic[] = [];
   bundle.slideDocs.forEach((sd, i) => {
-    sd.doc.elements.forEach((el, j) => {
+    for (const el of walkElements(sd.doc.elements)) {
       const prev = seen.get(el.id);
-      if (prev) {
+      if (prev !== undefined) {
         diags.push({
           level: "error",
           code: "ID_DUP",
           slide: i,
           target: el.id,
-          message: `id '${el.id}' already used on slide ${prev.slide + 1}`,
+          message: `id '${el.id}' already used on slide ${prev + 1}`,
           fixes: [],
         });
       } else {
-        seen.set(el.id, { slide: i, el: j });
+        seen.set(el.id, i);
       }
-    });
+    }
   });
   return diags;
 }
@@ -162,7 +163,7 @@ function geometryStage(bundle: DeckBundle, overlapThreshold: number): Diagnostic
 function assetsStage(bundle: DeckBundle, assetExists: (src: string) => boolean): Diagnostic[] {
   const diags: Diagnostic[] = [];
   const check = (slide: number, el: Element | null, src: string) => {
-    if (src.startsWith("data:")) return;
+    if (typeof src !== "string" || src.startsWith("data:")) return;
     if (!assetExists(src)) {
       diags.push({
         level: "error",
@@ -176,11 +177,43 @@ function assetsStage(bundle: DeckBundle, assetExists: (src: string) => boolean):
   };
   bundle.slideDocs.forEach((sd, i) => {
     if (sd.doc.bg?.image) check(i, null, sd.doc.bg.image);
-    sd.doc.elements.forEach((el) => {
+    for (const el of walkElements(sd.doc.elements)) {
       if (el.type === "image") check(i, el, el.src);
-    });
+    }
   });
   return diags;
+}
+
+function compositionStage(bundle: DeckBundle, diags: Diagnostic[]): DeckBundle {
+  const slideDocs = bundle.slideDocs.map((sd, slide) => {
+    if (!sd.doc.elements.some((el) => el?.type === "composition")) return sd;
+    const elements: Element[] = [];
+    const report = (target: string, code: string, message: string) => {
+      diags.push({ level: "error", code, slide, target, message, fixes: [] });
+    };
+    function resolve(el: Element, nested = false): void {
+      if (nested && "slot" in el && el.slot) {
+        report(el.id, "COMPOSITION_SLOT", "slide layout slots are available on top-level elements");
+      }
+      if (el.type !== "composition") {
+        if (nested && el.type === "text" && el.paragraphs.every((p) => p.runs.every((r) => r.text.trim() === ""))) {
+          report(el.id, "TEXT_EMPTY", "element has only whitespace text");
+        }
+        elements.push(el);
+        return;
+      }
+      if (!nested && subschemaErrors("compositionElement", el).length) return;
+      const geometry = resolveComposition(el);
+      if ("error" in geometry) {
+        report(el.id, "COMPOSITION_LAYOUT", geometry.error);
+        return;
+      }
+      for (const child of geometry.children) resolve(child, true);
+    }
+    for (const el of sd.doc.elements) resolve(el);
+    return { ...sd, doc: { ...sd.doc, elements } };
+  });
+  return { ...bundle, slideDocs };
 }
 
 function chartStage(bundle: DeckBundle): Diagnostic[] {
@@ -447,9 +480,10 @@ export function checkDeck(bundle: DeckBundle, opts: CheckOptions = {}): Diagnost
   diags.push(...idStage(bundle));
   diags.push(...layoutStage(bundle));
   diags.push(...geometryStage(bundle, opts.overlapThreshold ?? 0.25));
-  diags.push(...chartStage(bundle));
-  diags.push(...shapeStage(bundle));
-  diags.push(...tableStage(bundle));
+  const content = compositionStage(bundle, diags);
+  diags.push(...chartStage(content));
+  diags.push(...shapeStage(content));
+  diags.push(...tableStage(content));
   diags.push(...furnitureStage(bundle));
   if (opts.assetExists) diags.push(...assetsStage(bundle, opts.assetExists));
   const order = { error: 0, warning: 1 } as const;

@@ -304,7 +304,31 @@ export interface FlowchartElement {
 }
 
 export type DiagramElement = SequenceDiagramElement | FlowchartElement;
-export type Element = TextElement | ImageElement | ChartElement | ShapeElement | TableElement | DiagramElement;
+
+export type LayoutAlignment = "start" | "center" | "end" | "stretch";
+
+export type CompositionLayout =
+  | { kind: "row" | "column"; gap?: number; wrap?: boolean; align?: LayoutAlignment; justify?: "start" | "center" | "end" | "space-between" }
+  | { kind: "grid"; columns: number; gap?: number; align?: LayoutAlignment }
+  | { kind: "group" }
+  | { kind: "container"; align?: LayoutAlignment };
+
+export interface CompositionElement {
+  id: string;
+  type: "composition";
+  role?: string;
+  box: Box;
+  layout: CompositionLayout;
+  /** Uniform inset in slide pixels. */
+  padding?: number;
+  fill?: ColorRef | "none";
+  stroke?: ShapeStroke;
+  children: Element[];
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type Element = TextElement | ImageElement | ChartElement | ShapeElement | TableElement | DiagramElement | CompositionElement;
 
 export type TransitionType = "none" | "fade" | "push" | "wipe" | "zoom";
 

@@ -40,6 +40,7 @@ const MUTATION_TOOLS = new Set([
   "add_shape",
   "add_sequence_diagram",
   "add_flowchart",
+  "add_composition",
   "set_transition",
 ]);
 

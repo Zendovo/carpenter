@@ -18,6 +18,7 @@ import {
   furnitureElements,
   isDiagram,
   resolveColor,
+  resolveComposition,
   resolveDiagram,
   slideLayout,
   type TextElement,
@@ -132,10 +133,10 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
     const cls = part ? "" : "el ";
 
     if (el.type === "image") {
-      return `<div class="el" ${attrs} style="${pos}"><img src="${esc(resolve(el.src))}" alt="${esc(el.alt ?? "")}" style="width:100%;height:100%;object-fit:${el.fit ?? "fill"}"></div>`;
+      return `<div class="${cls.trim()}" ${attrs} style="${pos}"><img src="${esc(resolve(el.src))}" alt="${esc(el.alt ?? "")}" style="width:100%;height:100%;object-fit:${el.fit ?? "fill"}"></div>`;
     }
     if (el.type === "chart") {
-      return `<div class="el" ${attrs} style="${pos}"><div class="chartwrap">${renderChart(
+      return `<div class="${cls.trim()}" ${attrs} style="${pos}"><div class="chartwrap">${renderChart(
         el,
         chartTheme(bgColor),
         theme,
@@ -145,7 +146,15 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
       return `<div class="${cls}el-shape" ${attrs} style="${pos}">${renderShape(el, theme, markerId)}</div>`;
     }
     if (el.type === "table") {
-      return `<div class="el el-table" ${attrs} style="${pos}">${renderTable(el, theme)}</div>`;
+      return `<div class="${cls}el-table" ${attrs} style="${pos}">${renderTable(el, theme)}</div>`;
+    }
+    if (el.type === "composition") {
+      const composition = resolveComposition({ ...el, box: { ...el.box, x: 0, y: 0 } });
+      const children = "children" in composition
+        ? (composition.backdrop ? [composition.backdrop, ...composition.children] : composition.children)
+        : [];
+      const content = children.map((child, index) => elementHtml(child, "", `${markerId}-${index}`, true)).join("");
+      return `<div class="${cls.trim()}" ${attrs} style="${pos}" role="group" aria-label="${esc(el.alt ?? el.layout.kind)}">${content}</div>`;
     }
     if (isDiagram(el)) {
       const diagram = resolveDiagram({ ...el, box: { ...el.box, x: 0, y: 0 } });
@@ -153,9 +162,10 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
         ? diagram.elements.map((child, index) => elementHtml(child, "", `${markerId}-${index}`, true)).join("")
         : "";
       const label = el.alt ?? (el.type === "flowchart" ? "Flowchart" : "Sequence diagram");
-      return `<div class="el" ${attrs} style="${pos}" role="group" aria-label="${esc(label)}">${content}</div>`;
+      return `<div class="${cls.trim()}" ${attrs} style="${pos}" role="group" aria-label="${esc(label)}">${content}</div>`;
     }
-    return textElementHtml(el, `${cls}el-text`, attrs, theme, slot?.style);
+    const textAttrs = part ? `data-composed-text="${esc(el.id)}"` : attrs;
+    return textElementHtml(el, `${cls}el-text`, textAttrs, theme, slot?.style);
   }
 
   const els = slide.elements.map((el, elIdx) => {

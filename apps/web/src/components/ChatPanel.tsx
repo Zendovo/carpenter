@@ -25,6 +25,7 @@ const TOOL_ICONS: Record<string, string> = {
   add_shape: "category",
   add_sequence_diagram: "schema",
   add_flowchart: "account_tree",
+  add_composition: "dashboard",
   set_transition: "animation",
   inspect_slide: "visibility",
   inspect_deck: "grid_view",
