@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { ChatAnnotation } from "@carpenter/dialect";
+import { agentRuntime, type AgentRuntime, type ChatAnnotation } from "@carpenter/dialect";
 import type { ChatItem } from "../state/store.js";
 import { addImage, addSlide, applyFixes, attachDocument } from "../actions.js";
-import { rewritePromptRequest } from "../api.js";
+import { rewritePromptRequest, setModelRequest, type AgentSelection } from "../api.js";
 import { useStore } from "../state/store.js";
 import { ADD_TO_CHAT, FOCUS_AGENT, focusAgent } from "../ui.js";
 import Markdown from "./Markdown.js";
@@ -142,6 +142,8 @@ export default function ChatPanel({
   const chat = useStore((s) => s.chat);
   const busy = useStore((s) => s.chatBusy);
   const projectId = useStore((s) => s.projectId);
+  const model = useStore((s) => s.model);
+  const runtime = agentRuntime(model);
   const selectedId = useStore((s) => s.selectedId);
   const annotations = useStore((s) => s.annotations);
   const diagnostics = useStore((s) => s.diagnostics);
@@ -150,6 +152,8 @@ export default function ChatPanel({
   const [text, setText] = useState("");
   const [uploading, setUploading] = useState(false);
   const [rewriting, setRewriting] = useState(false);
+  const [savingModel, setSavingModel] = useState(false);
+  const [modelError, setModelError] = useState("");
   const [composerFocused, setComposerFocused] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<{ start: number; query: string } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
@@ -238,11 +242,30 @@ export default function ChatPanel({
 
   function send(): void {
     const t = text.trim();
-    if ((!t && annotations.length === 0) || busy) return;
+    if ((!t && annotations.length === 0) || busy || savingModel) return;
     onSend(t, annotations);
     setText("");
     setMentionQuery(null);
     useStore.getState().clearAnnotations();
+  }
+
+  async function selectAgent(selection: AgentSelection): Promise<boolean> {
+    if (!projectId || busy || savingModel) return false;
+    setSavingModel(true);
+    setModelError("");
+    try {
+      const result = await setModelRequest(projectId, selection);
+      const state = useStore.getState();
+      if (state.projectId === projectId) state.setModel(result.model);
+      return true;
+    } catch (error) {
+      if (useStore.getState().projectId === projectId) {
+        setModelError(error instanceof Error ? error.message : String(error));
+      }
+      return false;
+    } finally {
+      setSavingModel(false);
+    }
   }
 
   function mention(): void {
@@ -313,8 +336,8 @@ export default function ChatPanel({
           </span>
           Carpenter
         </div>
-        {selectedId ? (
-          <div className="chatheadright">
+        <div className="chatheadright">
+          {selectedId ? (
             <button
               className="targeting"
               title="Clear targeting"
@@ -323,13 +346,18 @@ export default function ChatPanel({
               @{selectedId}
               <span className="material-symbols-outlined">close</span>
             </button>
-            <ModelPicker compact />
-          </div>
-        ) : (
-          <div className="chatheadright">
-            <ModelPicker />
-          </div>
-        )}
+          ) : null}
+          <select
+            className="runtimeselect"
+            aria-label="Agent runtime"
+            value={runtime}
+            disabled={busy || savingModel || !projectId}
+            onChange={(event) => void selectAgent({ runtime: event.target.value as AgentRuntime })}
+          >
+            <option value="codex">Codex</option>
+            <option value="api">API</option>
+          </select>
+        </div>
       </div>
 
       <div className="chatlist" ref={listRef}>
@@ -501,6 +529,7 @@ export default function ChatPanel({
           </div>
         ) : null}
 
+        {modelError ? <div className="modelerror" role="alert">{modelError}</div> : null}
         <div className="composerbox">
           <textarea
             id="agent-prompt-input"
@@ -598,10 +627,17 @@ export default function ChatPanel({
                 }}
               />
             </div>
+            <ModelPicker
+              key={runtime}
+              runtime={runtime}
+              current={model}
+              disabled={busy || savingModel || !projectId}
+              onChoose={(next) => selectAgent({ model: next })}
+            />
             <button
               className="sendbtn"
               onClick={send}
-              disabled={busy || (!text.trim() && annotations.length === 0)}
+              disabled={busy || savingModel || (!text.trim() && annotations.length === 0)}
             >
               Send
               <span className="material-symbols-outlined">arrow_upward</span>

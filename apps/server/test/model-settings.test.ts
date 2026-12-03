@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CODEX_MODEL } from "@carpenter/dialect";
 
 process.env.CARPENTER_HOME = mkdtempSync(join(tmpdir(), "carpenter-models-"));
 process.env.AGENT_PROVIDER = "demo";
@@ -20,13 +21,13 @@ const RECOMMENDED = [
   "minimax-m3",
 ];
 
-test("model catalog: demo mode exposes the curated five", async () => {
+test("model catalog: demo mode offers Codex and the curated five", async () => {
   const catalog = await getModelCatalog(true);
   assert.equal(catalog.provider, "demo");
   assert.equal(catalog.fetched, false);
   assert.deepEqual(
     catalog.models.filter((m) => m.recommended).map((m) => m.id),
-    RECOMMENDED,
+    [CODEX_MODEL, ...RECOMMENDED],
   );
 });
 
@@ -86,12 +87,20 @@ test("project model: changes persist with the project", () => {
 
 test("project model API: selection updates and persists the project model", async () => {
   const p = store.createProject("Model API");
-  const res = await projectRoutes.request(`http://localhost/projects/${p.id}/model`, {
+  const select = (choice: { model: string } | { runtime: string }) => projectRoutes.request(`/projects/${p.id}/model`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: "minimax-m3" }),
+    body: JSON.stringify(choice),
   });
+  const res = await select({ model: "minimax-m3" });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { model: "minimax-m3" });
   assert.equal(loadProject(p.id)?.model, "minimax-m3");
+
+  assert.deepEqual(await (await select({ runtime: "codex" })).json(), { model: CODEX_MODEL });
+  const codexModel = `${CODEX_MODEL}:example-model`;
+  assert.equal((await select({ model: codexModel })).status, 200);
+  assert.deepEqual(await (await select({ runtime: "api" })).json(), { model: "minimax-m3" });
+  assert.deepEqual(await loadProject(p.id)?.modelsByRuntime, { api: "minimax-m3", codex: codexModel });
+  assert.deepEqual(await (await select({ runtime: "codex" })).json(), { model: codexModel });
 });

@@ -39,10 +39,23 @@ api.route("/", assetRoutes);
 api.route("/", documentRoutes);
 
 const app = new Hono();
+let port = Number(process.env.PORT ?? 8787);
 app.use(logger());
+app.use("/api/*", async (c, next) => {
+  const hosts = [`localhost:${port}`, `127.0.0.1:${port}`];
+  const allowedOrigins = [...hosts, "localhost:5173", "127.0.0.1:5173"].map((host) => `http://${host}`);
+  const origin = c.req.header("origin");
+  const site = c.req.header("sec-fetch-site");
+  if (!hosts.includes(c.req.header("host") ?? "") ||
+      (origin && !allowedOrigins.includes(origin)) ||
+      (site && site !== "same-origin" && site !== "none")) {
+    return c.json({ error: "Carpenter only accepts requests from its local origin." }, 403);
+  }
+  await next();
+});
 app.route("/api", api);
 
-const port = Number(process.env.PORT ?? 8787);
-serve({ fetch: app.fetch, port }, (info) => {
+serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, (info) => {
+  port = info.port;
   console.log(`Carpenter server on http://localhost:${info.port}`);
 });

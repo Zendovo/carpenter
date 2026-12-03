@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
-import type { AgentEvent, ChatAnnotation, ChatRequest, Slide } from "@carpenter/dialect";
-import { getProvider } from "../agent/provider.js";
+import { agentRuntime, type AgentEvent, type ChatAnnotation, type ChatRequest, type Slide } from "@carpenter/dialect";
+import { getProvider, type ProviderMessage } from "../agent/provider.js";
+import { runCodexTurn } from "../agent/codex.js";
+import { saveProjectSession } from "../state/persist.js";
 import { runAgent } from "../agent/loop.js";
 import { getProject, resolveSlide, type ProjectState } from "../state/store.js";
 
@@ -100,15 +102,27 @@ function normalizeAnnotations(value: unknown): ChatAnnotation[] {
   return out;
 }
 
-export async function runSession(stream: SSEStreamingApi, p: ProjectState): Promise<void> {
+export async function runSession(stream: SSEStreamingApi, p: ProjectState, userMessage?: ProviderMessage): Promise<void> {
+  const useCodex = agentRuntime(p.model) === "codex";
   p.session.busy = true;
   try {
     const emit = async (ev: AgentEvent) => {
       await stream.writeSSE({ event: ev.type, data: JSON.stringify(ev) });
     };
-    await runAgent({ p, provider: getProvider(p.id, p.model), emit });
+    if (useCodex) {
+      await runCodexTurn(p, emit);
+    } else {
+      const hadCodexThread = Boolean(p.session.codexThread);
+      delete p.session.codexThread;
+      await runAgent({ p, provider: getProvider(p.id, p.model), emit });
+      if (hadCodexThread) saveProjectSession(p);
+    }
     await stream.writeSSE({ event: "done", data: JSON.stringify({ type: "done" }) });
   } catch (e) {
+    if (useCodex && userMessage) {
+      const index = p.session.messages.indexOf(userMessage);
+      if (index >= 0) p.session.messages.splice(index, 1);
+    }
     const message = e instanceof Error ? e.message : String(e);
     console.error("[agent] run failed:", message);
     await stream.writeSSE({
@@ -125,17 +139,20 @@ chatRoutes.post("/projects/:id/chat", async (c) => {
   if (!p) return c.json({ error: "project not found" }, 404);
   if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
   const body = await c.req.json<ChatRequest>().catch(() => ({}) as ChatRequest);
+  if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
   const message = typeof body.message === "string" ? body.message.trim() : "";
   const annotations = normalizeAnnotations(body.annotations);
   if (!message && annotations.length === 0) return c.json({ error: "message required" }, 400);
 
   const request = message || "Review the annotated elements.";
-  p.session.messages.push({
+  const userMessage: ProviderMessage = {
     role: "user",
     content: request + contextBlock(p, body.target, message, annotations),
-  });
+  };
+  p.session.messages.push(userMessage);
+  p.session.busy = true;
   return streamSSE(c, async (stream) => {
-    await runSession(stream, p);
+    await runSession(stream, p, userMessage);
   });
 });
 
@@ -173,7 +190,7 @@ chatRoutes.post("/projects/:id/rewrite-prompt", async (c) => {
 
   const configured = process.env.AGENT_PROVIDER;
   const hasModel = configured === "opencode" || (configured === "openai" && Boolean(process.env.AGENT_API_KEY));
-  if (!hasModel) return c.json({ prompt: fallbackRewrite(prompt) });
+  if (!hasModel || agentRuntime(p.model) === "codex") return c.json({ prompt: fallbackRewrite(prompt) });
 
   try {
     const provider = getProvider(`${p.id}:rewrite`, p.model);

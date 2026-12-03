@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
   statSync,
@@ -10,7 +12,7 @@ import {
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { carpenterHome } from "./home.js";
 import { imageSize } from "@carpenter/writer";
-import { slideImageSources, type Deck, type Slide } from "@carpenter/dialect";
+import { agentRuntime, slideImageSources, type Deck, type Slide } from "@carpenter/dialect";
 import type { ProjectDocument } from "../documents/types.js";
 import type { ProjectAsset, ProjectState } from "./store.js";
 
@@ -55,7 +57,25 @@ export function saveProject(p: ProjectState): void {
   const dir = projectDir(p.id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "deck.json"), JSON.stringify(p.manifest, null, 2) + "\n");
-  writeFileSync(join(dir, "settings.json"), JSON.stringify({ model: p.model }, null, 2) + "\n");
+  saveProjectSettings(p);
+}
+
+function writeAtomic(path: string, value: string): void {
+  const temporary = join(dirname(path), `.carpenter-${randomUUID()}.tmp`);
+  try {
+    writeFileSync(temporary, value, { mode: 0o600 });
+    renameSync(temporary, path);
+  } finally {
+    if (existsSync(temporary)) unlinkSync(temporary);
+  }
+}
+
+const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+
+export function saveProjectSettings(p: ProjectState): void {
+  const dir = projectDir(p.id);
+  mkdirSync(dir, { recursive: true });
+  writeAtomic(join(dir, "settings.json"), json({ model: p.model, modelsByRuntime: p.modelsByRuntime }));
 }
 
 export function saveAsset(p: ProjectState, src: string, asset: ProjectAsset): void {
@@ -142,6 +162,18 @@ export interface LoadedProject {
   assets: Map<string, ProjectAsset>;
   documents: Map<string, ProjectDocument>;
   model?: string;
+  modelsByRuntime?: ProjectState["modelsByRuntime"];
+  messages: ProjectState["session"]["messages"];
+  codexThread?: ProjectState["session"]["codexThread"];
+}
+
+export function saveProjectSession(p: ProjectState): void {
+  const dir = projectDir(p.id);
+  mkdirSync(dir, { recursive: true });
+  writeAtomic(join(dir, "session.json"), json({
+    messages: p.session.messages.map(({ images: _images, ...message }) => message),
+    codexThread: p.session.codexThread,
+  }));
 }
 
 function loadAssets(id: string, manifest: Deck): Map<string, ProjectAsset> {
@@ -185,18 +217,38 @@ export function loadProject(id: string): LoadedProject | null {
     const raw = JSON.parse(readFileSync(join(dir, "deck.json"), "utf8")) as Deck;
     const manifest = inlineSlides(dir, raw);
     let model: string | undefined;
+    let modelsByRuntime: LoadedProject["modelsByRuntime"];
+    let messages: ProjectState["session"]["messages"] = [];
+    let codexThread: LoadedProject["codexThread"];
     try {
-      const settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as { model?: unknown };
+      const session = JSON.parse(readFileSync(join(dir, "session.json"), "utf8"));
+      if (Array.isArray(session.messages)) messages = session.messages;
+      const thread = session.codexThread;
+      if (typeof thread?.id === "string" && thread.id && Number.isInteger(thread.messageCount) &&
+          thread.messageCount > 0 && thread.messageCount <= messages.length) {
+        codexThread = { id: thread.id, messageCount: thread.messageCount };
+      }
+    } catch { /* projects can have no session */ }
+    try {
+      const settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as {
+        model?: unknown; modelsByRuntime?: { api?: unknown; codex?: unknown };
+      };
       if (typeof settings.model === "string" && settings.model.trim()) model = settings.model.trim();
-    } catch {
-      /* older projects have no settings.json */
-    }
+      const { api, codex } = settings.modelsByRuntime ?? {};
+      modelsByRuntime = {
+        ...(typeof api === "string" && api && agentRuntime(api) === "api" ? { api } : {}),
+        ...(typeof codex === "string" && agentRuntime(codex) === "codex" ? { codex } : {}),
+      };
+    } catch { /* projects can have no saved model */ }
     return {
       id,
       manifest,
       assets: loadAssets(id, manifest),
       documents: loadDocuments(id),
-      ...(model ? { model } : {}),
+      model,
+      modelsByRuntime,
+      messages,
+      codexThread,
     };
   } catch {
     return null;

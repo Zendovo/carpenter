@@ -1,5 +1,14 @@
 import type { PatchOp } from "./patch.js";
 import type { Diagnostic } from "./check.js";
+import type { Box } from "./types.js";
+
+/** Default model selection for the local Codex runtime. */
+export const CODEX_MODEL = "codex-subscription";
+export type AgentRuntime = "codex" | "api";
+
+export function agentRuntime(model: string | null): AgentRuntime {
+  return model === CODEX_MODEL || model?.startsWith(`${CODEX_MODEL}:`) ? "codex" : "api";
+}
 
 /**
  * Agent event vocabulary — the SSE contract shared by apps/server and apps/web.

@@ -3,7 +3,7 @@ import {
   applyPatches, checkDeck, subschemaErrors,
   DEFAULT_LAYOUTS, DEFAULT_LAYOUT_ID, DEFAULT_THEME, deckLayouts, findLayout,
   layoutPlaceholderElements,
-  type Deck, type DeckBundle, type DeckFurniture, type Diagnostic, type Layout, type PatchOp, type Slide, type SlideDoc, type Theme,
+  type AgentRuntime, type Deck, type DeckBundle, type DeckFurniture, type Diagnostic, type Layout, type PatchOp, type Slide, type SlideDoc, type Theme,
 } from "@carpenter/dialect";
 import type { ProviderMessage } from "../agent/provider.js";
 import { defaultAgentModel } from "../agent/provider.js";
@@ -26,6 +26,7 @@ export interface SessionState {
   busy: boolean;
   /** Number of screenshot inspections used in the current run. */
   visualReviews?: number;
+  codexThread?: { id: string; messageCount: number };
 }
 
 /** Bytes stored server-side, addressed by the same deck-relative `src` used in slide JSON. */
@@ -55,6 +56,7 @@ export interface ProjectState {
   session: SessionState;
   /** Selected agent model for this deck; persisted alongside the deck. */
   model: string;
+  modelsByRuntime?: Partial<Record<AgentRuntime, string>>;
 }
 
 const projects = new Map<string, ProjectState>();
@@ -161,8 +163,9 @@ for (const loaded of loadAllProjects()) {
     patchLog: [],
     undoStack: [],
     redoStack: [],
-    session: { messages: [], busy: false },
+    session: { messages: loaded.messages, codexThread: loaded.codexThread, busy: false },
     model: loaded.model ?? defaultAgentModel(),
+    modelsByRuntime: loaded.modelsByRuntime,
   });
 }
 

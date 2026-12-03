@@ -39,10 +39,20 @@ AGENT_PROVIDER=opencode    # or: openai
 AGENT_MODEL=muse-spark-1.3-contributor
 ```
 
-The model picker in the chat header changes the model per deck. Model settings
+The chat header switches between Codex and API. The picker next to Send changes
+the model for the selected runtime, and Carpenter remembers each choice per deck. API settings
 (base URL and API key) live in the picker menu and are stored in
 `~/.carpenter/model-settings.json` with `0600` permissions. Keys are write-only
 in the UI.
+
+Choose **Codex** in the chat header to let the local Codex CLI run
+the conversation and call Carpenter's slide tools. Install a recent Codex CLI
+(tested with 0.171.0), then run `codex login` and sign in with ChatGPT. Carpenter uses that
+account's Codex usage allowance. The composer offers the account's available
+models and a **Codex default** option that follows its catalog default. Set
+`CARPENTER_CODEX_BIN` if the server needs an explicit path to the executable.
+The selection is saved per deck, and follow-ups resume the deck's Codex thread.
+Codex mode declines tools listed in `AGENT_APPROVAL_TOOLS`.
 
 ## Agent runtime
 

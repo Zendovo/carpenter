@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchModelCatalog, setModelRequest, type ModelCatalog, type ModelOption } from "../api.js";
-import { useStore } from "../state/store.js";
+import { agentRuntime, CODEX_MODEL, type AgentRuntime } from "@carpenter/dialect";
+import { fetchModelCatalog, type ModelCatalog, type ModelOption } from "../api.js";
 import ModelSettingsDialog from "./ModelSettingsDialog.js";
 
 const FALLBACK_RECOMMENDED: ModelOption[] = [
@@ -10,6 +10,7 @@ const FALLBACK_RECOMMENDED: ModelOption[] = [
   { id: "gpt-6-luna", name: "GPT-6 Luna", description: "Strong tool use", recommended: true },
   { id: "minimax-m3", name: "MiniMax M3", description: "Alternative", recommended: true },
 ];
+const CODEX_DEFAULT: ModelOption = { id: CODEX_MODEL, name: "Codex default", recommended: true };
 
 function providerLabel(provider: ModelCatalog["provider"] | undefined): string {
   if (provider === "opencode") return "opencode gateway";
@@ -19,15 +20,16 @@ function providerLabel(provider: ModelCatalog["provider"] | undefined): string {
   return "loading";
 }
 
-export default function ModelPicker({ compact = false }: { compact?: boolean }) {
-  const projectId = useStore((s) => s.projectId);
-  const current = useStore((s) => s.model);
-  const busy = useStore((s) => s.chatBusy);
+export default function ModelPicker({ runtime, current, disabled, onChoose }: {
+  runtime: AgentRuntime;
+  current: string | null;
+  disabled: boolean;
+  onChoose: (model: string) => Promise<boolean>;
+}) {
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -35,10 +37,9 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
     setLoading(true);
     setError(null);
     try {
-      setCatalog(await fetchModelCatalog(refresh));
+      setCatalog(await fetchModelCatalog(runtime, refresh));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-      setCatalog((old) => old ?? { provider: "demo", defaultModel: "muse-spark-1.3-contributor", models: FALLBACK_RECOMMENDED, fetched: false });
     } finally {
       setLoading(false);
     }
@@ -46,7 +47,7 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
 
   useEffect(() => {
     void loadCatalog();
-  }, []);
+  }, [runtime]);
 
   useEffect(() => {
     if (!open) return;
@@ -64,39 +65,29 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
     };
   }, [open]);
 
-  const models = catalog?.models ?? FALLBACK_RECOMMENDED;
+  const models = (catalog?.models ?? (runtime === "codex" ? [CODEX_DEFAULT] : FALLBACK_RECOMMENDED))
+    .filter((model) => agentRuntime(model.id) === runtime);
   const selected = models.find((m) => m.id === current);
-  const label = selected?.name ?? current ?? catalog?.defaultModel ?? "Model";
+  const currentName = runtime === "codex" && current?.startsWith(`${CODEX_MODEL}:`)
+    ? current.slice(CODEX_MODEL.length + 1)
+    : current;
+  const label = selected?.name ?? currentName ?? "Model";
   const recommended = models.filter((m) => m.recommended);
   const others = models.filter((m) => !m.recommended);
   const defaultLabel = models.find((m) => m.id === catalog?.defaultModel)?.name ?? catalog?.defaultModel;
 
   async function choose(model: ModelOption): Promise<void> {
-    if (!projectId || busy || saving || model.available === false) return;
-    if (model.id === current) {
-      setOpen(false);
-      return;
-    }
-    setSaving(model.id);
-    setError(null);
-    try {
-      const r = await setModelRequest(projectId, model.id);
-      useStore.getState().setModel(r.model);
-      setOpen(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(null);
-    }
+    if (disabled || model.available === false) return;
+    if (model.id === current || await onChoose(model.id)) setOpen(false);
   }
 
   return (
-    <div className={`modelpick ${compact ? "compact" : ""}`} ref={rootRef}>
+    <div className="modelpick" ref={rootRef}>
       <button
         className={`modelbtn ${open ? "open" : ""}`}
         title="Choose agent model"
         aria-expanded={open}
-        disabled={busy}
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="material-symbols-outlined">memory</span>
@@ -107,7 +98,7 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
       {open ? (
         <div className="modelmenu">
           <div className="modelmenuhead">
-            <span>Agent model</span>
+            <span>{runtime === "codex" ? "Codex model" : "API model"}</span>
             <button
               className="modelrefresh"
               title="Refresh model list"
@@ -120,25 +111,24 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
 
           {error ? <div className="modelerror">{error}</div> : null}
 
-          {recommended.length > 0 ? <div className="modelgroup">Recommended</div> : null}
+          {runtime === "api" && recommended.length > 0 ? <div className="modelgroup">Recommended</div> : null}
           {recommended.map((m) => (
             <button
               key={m.id}
               className={`modeloption ${current === m.id ? "active" : ""}`}
-              disabled={saving !== null || m.available === false}
+              aria-pressed={current === m.id}
+              disabled={disabled || m.available === false}
               onClick={() => void choose(m)}
             >
               <span className="modeltext">
                 <span className="modeloptname">{m.name}</span>
                 <span className="modeloptid">
-                  {m.description ? `${m.description} · ` : ""}
-                  {m.id}
+                  {runtime === "api" && m.description ? `${m.description} · ` : ""}
+                  {runtime === "api" ? m.id : m.description}
                   {m.available === false ? " · unavailable" : ""}
                 </span>
               </span>
-              {saving === m.id ? (
-                <span className="material-symbols-outlined spinning">progress_activity</span>
-              ) : current === m.id ? (
+              {current === m.id ? (
                 <span className="material-symbols-outlined modelcheckicon">check</span>
               ) : null}
             </button>
@@ -147,22 +137,21 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
           {others.length > 0 ? (
             <>
               <div className="modelgroup">
-                {recommended.length > 0 ? `More models · ${others.length}` : `Available models · ${others.length}`}
+                {runtime === "codex" || !recommended.length ? "Available models" : "More models"}
               </div>
               <div className="modelall">
                 {others.map((m) => (
                   <button
                     key={m.id}
                     className={`modeloption compact ${current === m.id ? "active" : ""}`}
-                    disabled={saving !== null || m.available === false}
+                    aria-pressed={current === m.id}
+                    disabled={disabled || m.available === false}
                     onClick={() => void choose(m)}
                   >
                     <span className="modeltext">
                       <span className="modeloptname mono">{m.name}</span>
                     </span>
-                    {saving === m.id ? (
-                      <span className="material-symbols-outlined spinning">progress_activity</span>
-                    ) : current === m.id ? (
+                    {current === m.id ? (
                       <span className="material-symbols-outlined modelcheckicon">check</span>
                     ) : null}
                   </button>
@@ -171,7 +160,7 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
             </>
           ) : null}
 
-          <div className="modelfoot">
+          {runtime === "api" ? <div className="modelfoot">
             <button
               className="modelsettingsbtn"
               onClick={() => {
@@ -183,8 +172,8 @@ export default function ModelPicker({ compact = false }: { compact?: boolean }) 
               Model settings
             </button>
             <span className="modelprovider">{providerLabel(catalog?.provider)}</span>
-          </div>
-          {current && !models.some((m) => m.id === current) ? (
+          </div> : null}
+          {catalog?.fetched && current && !models.some((m) => m.id === current) ? (
             <div className="modelnote">Current model is not in the endpoint catalog; it may fail on the next run.</div>
           ) : null}
           {catalog?.provider === "demo" && !catalog.error ? (

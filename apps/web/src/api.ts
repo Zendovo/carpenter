@@ -1,4 +1,4 @@
-import type { Deck, DeckFurniture, Diagnostic, PatchOp, SlideDoc, Theme } from "@carpenter/dialect";
+import type { AgentRuntime, Deck, DeckFurniture, Diagnostic, PatchOp, SlideDoc, Theme } from "@carpenter/dialect";
 
 export async function streamEvents(
   url: string,
@@ -212,7 +212,7 @@ export interface ModelOption {
 }
 
 export interface ModelCatalog {
-  provider: "opencode" | "openai" | "custom" | "demo";
+  provider: "opencode" | "openai" | "custom" | "demo" | "codex";
   defaultModel: string;
   models: ModelOption[];
   fetched: boolean;
@@ -251,18 +251,21 @@ export async function saveModelSettingsRequest(input: {
   return body;
 }
 
-export async function fetchModelCatalog(refresh = false): Promise<ModelCatalog> {
-  const res = await fetch(`/api/models${refresh ? "?refresh=1" : ""}`);
+export async function fetchModelCatalog(runtime: AgentRuntime, refresh = false): Promise<ModelCatalog> {
+  const query = new URLSearchParams({ runtime, ...(refresh ? { refresh: "1" } : {}) });
+  const res = await fetch(`/api/models?${query}`);
   const body = (await res.json().catch(() => null)) as (ModelCatalog & { error?: string }) | null;
   if (!res.ok || !body?.models) throw new Error(body?.error ?? `model catalog failed (${res.status})`);
   return body;
 }
 
-export async function setModelRequest(projectId: string, model: string): Promise<{ model: string }> {
+export type AgentSelection = { model: string } | { runtime: AgentRuntime };
+
+export async function setModelRequest(projectId: string, selection: AgentSelection): Promise<{ model: string }> {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/model`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model }),
+    body: JSON.stringify(selection),
   });
   const body = (await res.json().catch(() => null)) as { model?: string; error?: string } | null;
   if (!res.ok || !body?.model) throw new Error(body?.error ?? `could not change model (${res.status})`);

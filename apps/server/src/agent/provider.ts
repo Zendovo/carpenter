@@ -61,6 +61,7 @@ import { join } from "node:path";
 import { resolveConnection } from "../state/model-settings.js";
 import { DemoProvider } from "./demo.js";
 import { createLangChainProvider, type LangChainProtocol } from "./langchain.js";
+import { agentRuntime, CODEX_MODEL } from "@carpenter/dialect";
 
 export const DEFAULT_MODEL = "muse-spark-1.3-contributor";
 
@@ -98,6 +99,13 @@ export const RECOMMENDED_MODELS: ModelOption[] = [
   },
 ];
 
+const CODEX_OPTION: ModelOption = {
+  id: CODEX_MODEL,
+  name: "Codex (ChatGPT)",
+  description: "Uses your local Codex sign-in",
+  recommended: true,
+};
+
 export interface ModelOption {
   id: string;
   name: string;
@@ -108,7 +116,7 @@ export interface ModelOption {
 }
 
 export interface ModelCatalog {
-  provider: "opencode" | "openai" | "custom" | "demo";
+  provider: "opencode" | "openai" | "custom" | "demo" | "codex";
   defaultModel: string;
   models: ModelOption[];
   fetched: boolean;
@@ -131,6 +139,11 @@ export function providerKind(): ModelCatalog["provider"] {
 
 export function defaultAgentModel(): string {
   return process.env.AGENT_MODEL?.trim() || DEFAULT_MODEL;
+}
+
+export function defaultApiModel(): string {
+  const model = defaultAgentModel();
+  return agentRuntime(model) === "api" ? model : DEFAULT_MODEL;
 }
 
 function protocolForModel(model: string): LangChainProtocol {
@@ -161,9 +174,10 @@ function makeProviderForModel(opts: { baseUrl?: string; apiKey: string; model: s
  * the deterministic offline demo provider.
  */
 export function getProvider(sessionKey?: string, modelOverride?: string): AgentProvider {
+  const selected = modelOverride?.trim() || defaultAgentModel();
+  if (agentRuntime(selected) === "codex") throw new Error("The Codex subscription selection requires the Codex runtime.");
   const conn = resolveConnection();
   if (!conn.apiKey) return new DemoProvider();
-  const selected = modelOverride?.trim() || defaultAgentModel();
   return makeProviderForModel({
     baseUrl: conn.baseUrl,
     apiKey: conn.apiKey,
@@ -218,12 +232,12 @@ export async function getModelCatalog(force = false): Promise<ModelCatalog> {
   if (!force && catalogCache && now - catalogCache.at < CATALOG_TTL) return catalogCache.catalog;
   const conn = resolveConnection();
   const kind = conn.provider;
-  const defaultModel = kind === "openai" || kind === "custom" ? defaultAgentModel() : defaultAgentModel();
+  const defaultModel = defaultApiModel();
   if (kind === "demo" || !conn.apiKey) {
     const catalog: ModelCatalog = {
       provider: "demo",
       defaultModel,
-      models: RECOMMENDED_MODELS,
+      models: [CODEX_OPTION, ...RECOMMENDED_MODELS],
       fetched: false,
       error: "No provider key configured.",
     };
@@ -245,7 +259,7 @@ export async function getModelCatalog(force = false): Promise<ModelCatalog> {
   }
   const recommended = new Set(RECOMMENDED_MODELS.map((m) => m.id));
   for (const id of [...live.ids].sort()) {
-    if (kind === "opencode" && recommended.has(id)) continue;
+    if (agentRuntime(id) === "codex" || (kind === "opencode" && recommended.has(id))) continue;
     models.push({ id, name: id, available: true });
   }
   if (models.length === 0) {
@@ -255,7 +269,7 @@ export async function getModelCatalog(force = false): Promise<ModelCatalog> {
   const catalog: ModelCatalog = {
     provider: kind,
     defaultModel,
-    models,
+    models: [CODEX_OPTION, ...models],
     fetched: live.ids.length > 0,
     ...(live.error ? { error: live.error } : {}),
   };

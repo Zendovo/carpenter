@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { checkDeck, slideImageSources, type Deck, type DeckFurniture, type Slide } from "@carpenter/dialect";
+import { agentRuntime, checkDeck, CODEX_MODEL, slideImageSources, type Deck, type DeckFurniture, type Slide } from "@carpenter/dialect";
 import {
   adoptProject,
   createProject,
@@ -11,11 +11,11 @@ import {
   trySetTheme,
   type ProjectAsset,
 } from "../state/store.js";
-import { EXT_MIME, MIME_EXT } from "../state/persist.js";
-import { saveProject } from "../state/persist.js";
+import { EXT_MIME, MIME_EXT, saveProject, saveProjectSettings } from "../state/persist.js";
 import { imageSize } from "@carpenter/writer";
 import { importPptx } from "../import/pptx.js";
-import { getModelCatalog, invalidateModelCatalog } from "../agent/provider.js";
+import { defaultApiModel, getModelCatalog, invalidateModelCatalog } from "../agent/provider.js";
+import { getCodexModelCatalog } from "../agent/codex.js";
 import { publicModelSettings, saveModelSettings } from "../state/model-settings.js";
 
 export const projectRoutes = new Hono();
@@ -52,8 +52,13 @@ projectRoutes.patch("/projects/:id", async (c) => {
 
 /** Model catalog for the picker: curated recommendations + live provider models. */
 projectRoutes.get("/models", async (c) => {
+  const runtime = c.req.query("runtime");
+  if (runtime === "codex") return c.json(await getCodexModelCatalog());
   const refresh = c.req.query("refresh") === "1";
-  return c.json(await getModelCatalog(refresh));
+  const catalog = await getModelCatalog(refresh);
+  return c.json(runtime === "api"
+    ? { ...catalog, models: catalog.models.filter(({ id }) => agentRuntime(id) === "api") }
+    : catalog);
 });
 
 /** Public (key-free) view of the model connection settings. */
@@ -115,13 +120,25 @@ projectRoutes.post("/settings/model", async (c) => {
 projectRoutes.post("/projects/:id/model", async (c) => {
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
-  const body = await c.req.json<{ model?: unknown }>().catch(() => ({} as { model?: unknown }));
-  const model = typeof body.model === "string" ? body.model.trim() : "";
-  if (!model || model.length > 120 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(model)) {
+  const body = await c.req.json<{ model?: unknown; runtime?: unknown }>().catch(() => null) ?? {};
+  if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
+  const { runtime } = body;
+  if (runtime !== undefined && ((runtime !== "codex" && runtime !== "api") || body.model !== undefined)) {
+    return c.json({ error: "invalid runtime selection" }, 400);
+  }
+  const previousRuntime = agentRuntime(p.model);
+  const modelsByRuntime = { ...p.modelsByRuntime, [previousRuntime]: p.model };
+  const model = runtime
+    ? modelsByRuntime[runtime] ?? (runtime === "codex" ? CODEX_MODEL : defaultApiModel())
+    : typeof body.model === "string" ? body.model.trim() : "";
+  const modelId = agentRuntime(model) === "codex" && model !== CODEX_MODEL ? model.slice(CODEX_MODEL.length + 1) : model;
+  if (modelId.length > 120 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(modelId)) {
     return c.json({ error: "invalid model id" }, 400);
   }
+  modelsByRuntime[agentRuntime(model)] = model;
+  saveProjectSettings({ ...p, model, modelsByRuntime });
   p.model = model;
-  saveProject(p);
+  p.modelsByRuntime = modelsByRuntime;
   return c.json({ model: p.model });
 });
 
