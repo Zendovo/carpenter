@@ -255,6 +255,21 @@ test("agent tool: add_composition validates child ids used by later insertions",
   assert.ok(slidesOf(p)[0]!.elements.some((el) => el.id === "shape-2"));
 });
 
+test("agent tool: add_timeline commits a typed element only for valid milestones", async () => {
+  const p = store.createProject("Timeline tool");
+  const ctx = { p, emit: () => {} };
+  const bad = await tools.executeTool("add_timeline", { slide: 1, milestones: [{ date: "2026-04-31", label: "Bad date" }] }, ctx);
+  assert.equal(bad.ok, false);
+  assert.match(bad.summary, /invalid calendar date/);
+  assert.equal(p.undoStack.length, 0);
+  const milestones = [{ date: "2026-04-30", label: "Launch" }, { date: "2026-04-01", label: "Kickoff" }];
+  const added = await tools.executeTool("add_timeline", { slide: 1, milestones }, ctx);
+  assert.ok(added.ok, added.summary);
+  const el = slidesOf(p)[0]!.elements.find((el) => el.type === "timeline");
+  assert.deepEqual(el?.milestones, milestones);
+  assert.equal(store.tryUndo(p).ok, true);
+});
+
 test("themes/layouts: seeded decks, layout slides, and theme switching", () => {
   const p = store.createProject("Themed");
   assert.equal(p.manifest.theme?.name, "Studio Light");

@@ -1,7 +1,7 @@
 import type { AgentEvent } from "@carpenter/dialect";
 import { systemPrompt } from "./prompt.js";
-import { executeTool, toolSpecs } from "./tools.js";
-import type { AgentProvider, ProviderImage, ProviderMessage, ToolCall } from "./provider.js";
+import { executeTool, toolSpecs, type ToolResult } from "./tools.js";
+import type { AgentProvider, ProviderImage, ProviderMessage, ToolCall, ToolSpec } from "./provider.js";
 import type { ProjectState } from "../state/store.js";
 
 export interface RunOpts {
@@ -11,7 +11,29 @@ export interface RunOpts {
   maxIter?: number;
   maxToolCalls?: number;
   maxWallMs?: number;
+  /** Existing run to resume from its durable checkpoint. */
+  runId?: string;
+  approved?: boolean;
+  approvalTools?: string[];
+  review?: boolean;
+  reviewProvider?: AgentProvider;
 }
+
+type DriveSession = Pick<ProjectState, "id" | "model" | "session">;
+
+type DriveState = { p: ProjectState; backend?: undefined } | {
+  p: DriveSession;
+  backend: { prompt: string; tools: ToolSpec[]; slideCount: () => number };
+  execute: (tc: ToolCall) => Promise<ToolResult>;
+};
+
+export type DriveOpts = Omit<RunOpts, "p"> & DriveState & {
+  execute?: (tc: ToolCall) => Promise<ToolResult>;
+  elapsedMs?: () => number;
+  onStop?: (reason: string) => void;
+};
+
+export { runAgent } from "./runtime.js";
 
 /**
  * Generous defaults for real deck work. A deck usually needs many reads,
@@ -41,6 +63,7 @@ const MUTATION_TOOLS = new Set([
   "add_sequence_diagram",
   "add_flowchart",
   "add_composition",
+  "add_timeline",
   "set_transition",
 ]);
 
@@ -57,7 +80,7 @@ function log(...args: unknown[]): void {
 }
 
 /** Pull the user's actual request out of the context block appended by the route. */
-function lastUserRequest(p: ProjectState): string {
+function lastUserRequest(p: DriveSession): string {
   for (let i = p.session.messages.length - 1; i >= 0; i--) {
     const m = p.session.messages[i]!;
     if (m.role === "user") return m.content.split("[context]")[0]!.trim();
@@ -83,6 +106,17 @@ function looksLikeProgressOnly(text: string): boolean {
   );
 }
 
+function driveBackend(opts: DriveOpts) {
+  if (opts.backend) return { ...opts.backend, execute: opts.execute };
+  const { p, emit } = opts;
+  return {
+    prompt: systemPrompt(),
+    tools: toolSpecs(),
+    slideCount: () => p.manifest.slides.length,
+    execute: opts.execute ?? ((tc: ToolCall) => executeTool(tc.name, tc.args, { p, emit })),
+  };
+}
+
 /**
  * The agent loop: model → tool calls → harness executes against deck state →
  * diagnostics fed back as tool results → repeat until the model finishes.
@@ -92,10 +126,11 @@ function looksLikeProgressOnly(text: string): boolean {
  * after a progress update. This is what keeps a long deck build from silently
  * ending halfway through.
  */
-export async function runAgent(opts: RunOpts): Promise<void> {
+export async function driveLoop(opts: DriveOpts): Promise<void> {
   const { p, provider, emit } = opts;
   const messages = p.session.messages;
-  if (messages[0]?.role !== "system") messages.unshift({ role: "system", content: systemPrompt() });
+  const { tools, slideCount, execute, prompt } = driveBackend(opts);
+  if (messages[0]?.role !== "system") messages.unshift({ role: "system", content: prompt });
 
   const maxIter = opts.maxIter ?? envInt("AGENT_MAX_ITER", DEFAULT_MAX_ITER);
   const maxToolCalls = opts.maxToolCalls ?? envInt("AGENT_MAX_TOOL_CALLS", DEFAULT_MAX_TOOL_CALLS);
@@ -141,6 +176,7 @@ export async function runAgent(opts: RunOpts): Promise<void> {
   };
 
   const wrapUp = async (reason: string): Promise<void> => {
+    opts.onStop?.(reason);
     log(`wrap-up: ${reason}`);
     await emit({
       type: "notice",
@@ -163,14 +199,14 @@ export async function runAgent(opts: RunOpts): Promise<void> {
 
   const overBudget = (): string | null => {
     if (toolCalls >= maxToolCalls) return `tool-call budget reached (${maxToolCalls})`;
-    if (Date.now() - started >= maxWallMs) return `time budget reached (${Math.round(maxWallMs / 1000)}s)`;
+    if ((opts.elapsedMs?.() ?? Date.now() - started) >= maxWallMs) return `time budget reached (${Math.round(maxWallMs / 1000)}s)`;
     return null;
   };
 
   /** Decide whether a text-only turn is actually a premature stop. */
   const completionNudge = (text: string): string | null => {
-    const slideCount = p.manifest.slides.length;
-    if (requestedSlides !== null && slideCount < requestedSlides) {
+    const currentSlides = slideCount();
+    if (requestedSlides !== null && currentSlides < requestedSlides) {
       return (
         `The user asked for ${requestedSlides} slide(s), but the deck currently has ${slideCount}. ` +
         "Continue building the remaining slides with tools, verify them, and only then summarize. " +
@@ -208,7 +244,7 @@ export async function runAgent(opts: RunOpts): Promise<void> {
     };
     let res;
     try {
-      res = await provider.complete(messages, toolSpecs(), streamOpts);
+      res = await provider.complete(messages, tools, streamOpts);
     } catch (e) {
       if (!ephemeralVisual) throw e;
       // Some models reject image input. The screenshot remains available in the
@@ -219,7 +255,7 @@ export async function runAgent(opts: RunOpts): Promise<void> {
         type: "notice",
         message: "The selected model rejected the screenshot; continuing with text diagnostics.",
       });
-      res = await provider.complete(messages, toolSpecs(), streamOpts);
+      res = await provider.complete(messages, tools, streamOpts);
     }
     dropEphemeralVisual();
     log(
@@ -300,7 +336,11 @@ export async function runAgent(opts: RunOpts): Promise<void> {
         }
         toolCalls++;
         await emit({ type: "tool_call", name: tc.name, args: tc.args });
-        const out = await executeTool(tc.name, tc.args, { p, emit });
+        // Complete every call/result pair even when a model returns a batch
+        // larger than the remaining budget. Refused calls never execute.
+        const out = toolCalls > maxToolCalls
+          ? { ok: false, summary: "TOOL_BUDGET: execution skipped; summarize the saved work." }
+          : await execute(tc);
         if (out.ok && MUTATION_TOOLS.has(tc.name)) sawMutation = true;
         messages.push({ role: "tool", toolCallId: tc.id, name: tc.name, content: out.summary });
         for (const img of out.images ?? []) {
@@ -370,6 +410,7 @@ export async function runAgent(opts: RunOpts): Promise<void> {
       continue;
     }
 
+    opts.onStop?.(nudge ? "incomplete_after_nudges" : "completed");
     log(`done project=${p.id.slice(0, 8)} rounds=${i + 1} toolCalls=${toolCalls} nudges=${nudges}`);
     return;
   }

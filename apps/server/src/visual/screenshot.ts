@@ -3,9 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { renderSlide, stageCss } from "@carpenter/renderer";
+import { renderSlide, renderMarkupSvg, stageCss } from "@carpenter/renderer";
 import { fontCssForFile } from "@carpenter/fonts/server";
-import type { Deck, Slide } from "@carpenter/dialect";
+import type { Deck, DrawMark, Slide } from "@carpenter/dialect";
 
 const CHROME_CANDIDATES = [
   process.env.CARPENTER_CHROME ?? process.env.PPTTHING_CHROME,
@@ -33,6 +33,8 @@ export interface CaptureInput {
   slide: Slide;
   slideIndex: number;
   assets: Map<string, AssetLike>;
+  /** Sketch markup to composite over the slide (never part of the deck). */
+  marks?: DrawMark[];
 }
 
 export interface DeckCaptureInput {
@@ -193,10 +195,11 @@ function singleSlideHtml(input: CaptureInput): { html: string; width: number; he
     deck: input.manifest,
     srcResolver: assetResolver(input.assets),
   });
+  const overlay = input.marks?.length ? renderMarkupSvg(input.marks) : "";
   return {
-    html: pageHtml(`<div class="frame">${stage}</div>`, width, height).replace(
+    html: pageHtml(`<div class="frame">${stage}${overlay}</div>`, width, height).replace(
       "</style>",
-      `.frame{width:1280px;height:720px;overflow:hidden}.frame>.stage{transform:scale(1);transform-origin:top left}</style>`,
+      `.frame{position:relative;width:1280px;height:720px;overflow:hidden}.frame>.stage{transform:scale(1);transform-origin:top left}</style>`,
     ),
     width,
     height,

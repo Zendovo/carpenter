@@ -47,10 +47,91 @@ export interface ChatAnnotation {
   text?: string;
 }
 
+/**
+ * Sketch markup is a prompt input layer: it is drawn over the deck, sent to the
+ * agent as intent + geometry, and never stored in the deck or exported.
+ */
+export const MARK_INTENTS = ["destructive", "change"] as const;
+export type MarkIntent = (typeof MARK_INTENTS)[number];
+
+export const MARK_TOOLS = ["pen", "arrow", "rect", "ellipse", "pin"] as const;
+export type MarkTool = (typeof MARK_TOOLS)[number];
+
+export const MARK_ACTIONS = [
+  "remove",
+  "replace",
+  "rewrite",
+  "move",
+  "resize",
+  "restyle",
+  "add",
+  "connect",
+  "emphasize",
+  "explain",
+  "change",
+] as const;
+export type MarkAction = (typeof MARK_ACTIONS)[number];
+
+/** Actions offered for each intent in the per-mark editor. */
+export const DESTRUCTIVE_MARK_ACTIONS: MarkAction[] = ["remove", "replace", "rewrite"];
+export const CONSTRUCTIVE_MARK_ACTIONS: MarkAction[] = [
+  "move",
+  "resize",
+  "restyle",
+  "add",
+  "connect",
+  "emphasize",
+  "explain",
+  "change",
+];
+
+export interface MarkPoint {
+  /** Absolute canvas px. */
+  x: number;
+  y: number;
+}
+
+/** Server-resolved evidence for which element(s) a mark touches. */
+export interface MarkTarget {
+  elementId: string;
+  /** Element array index (0-based); later entries paint above earlier ones. */
+  index?: number;
+  /** Part of the target covered by a region mark, 0..1. */
+  coverage?: number;
+  /** Distance in px for point/arrow/pin marks; 0 means inside. */
+  distance?: number;
+  /** For arrows, which end of the mark touched the element. */
+  relation: "inside" | "source" | "target";
+}
+
+export interface DrawMark {
+  id: string;
+  /** Stable number shown on the canvas and referenced in prompts. */
+  n: number;
+  /** 1-based slide ordinal at draw time. `slideId` wins if the deck was reordered. */
+  slide: number;
+  slideId?: string;
+  intent: MarkIntent;
+  tool: MarkTool;
+  /** Canvas px. */
+  box: Box;
+  /** Pen path, absolute canvas px. */
+  points?: MarkPoint[];
+  /** Arrow source/sink; for a pin, the anchor. */
+  from?: MarkPoint;
+  to?: MarkPoint;
+  action?: MarkAction;
+  /** Optional short instruction from the user. */
+  label?: string;
+  /** Resolved at send time by the server; never trusted from the client. */
+  targets?: MarkTarget[];
+}
+
 export interface ChatRequest {
   message: string;
   target?: ChatTarget;
   annotations?: ChatAnnotation[];
+  marks?: DrawMark[];
 }
 
 export interface MeasureRequest {

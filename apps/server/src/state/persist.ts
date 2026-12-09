@@ -1,18 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-  statSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { carpenterHome } from "./home.js";
+import { missingFile, projectPath, ProjectFileError, writeAtomic } from "./project-files.js";
 import { imageSize } from "@carpenter/writer";
-import { agentRuntime, slideImageSources, type Deck, type Slide } from "@carpenter/dialect";
+import { agentRuntime, deckSchemaDiagnostics, slideImageSources, type Deck, type Slide } from "@carpenter/dialect";
 import type { ProjectDocument } from "../documents/types.js";
 import type { ProjectAsset, ProjectState } from "./store.js";
 
@@ -30,47 +24,60 @@ export const EXT_MIME: Record<string, string> = {
   svg: "image/svg+xml",
 };
 
-/** `CARPENTER_HOME` keeps tests (and alternate profiles) away from the real store. */
 export function projectsRoot(): string {
   return join(carpenterHome(), "projects");
 }
 
+/** Private app state, including existing managed projects and agent run data. */
 export function projectDir(id: string): string {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new ProjectFileError("Invalid project ID.");
   return join(projectsRoot(), id);
 }
 
-/**
- * Resolve a deck-relative asset path inside the project directory, refusing
- * traversal outside it.
- */
-function assetPath(id: string, src: string): string {
-  const root = projectDir(id);
-  const abs = join(root, src);
-  const rel = relative(root, abs);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-    throw new Error(`unsafe asset path: ${src}`);
-  }
-  return abs;
+export function deckFolder(p: Pick<ProjectState, "id" | "folder">): string {
+  return p.folder ?? realpathSync(projectDir(p.id));
 }
 
-export function saveProject(p: ProjectState): void {
-  const dir = projectDir(p.id);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "deck.json"), JSON.stringify(p.manifest, null, 2) + "\n");
-  saveProjectSettings(p);
+export function readProjectFile(dir: string, path: string, maxBytes = Infinity): Buffer {
+  const file = projectPath(dir, path);
+  const stat = lstatSync(file);
+  if (!stat.isFile()) throw new ProjectFileError("Select a regular file.");
+  if (stat.size > maxBytes) throw new ProjectFileError("The selected file is too large.", 422);
+  return readFileSync(file);
 }
 
-function writeAtomic(path: string, value: string): void {
-  const temporary = join(dirname(path), `.carpenter-${randomUUID()}.tmp`);
-  try {
-    writeFileSync(temporary, value, { mode: 0o600 });
-    renameSync(temporary, path);
-  } finally {
-    if (existsSync(temporary)) unlinkSync(temporary);
-  }
-}
-
+const revision = (raw: string) => createHash("sha256").update(raw).digest("hex");
 const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+
+/** Persist deck changes before publishing them to the editor or the agent. */
+export function writeDeckFile(p: ProjectState, candidate: Deck): void {
+  if (!p.folder) mkdirSync(projectDir(p.id), { recursive: true });
+  const dir = deckFolder(p);
+  const path = projectPath(dir, "deck.json", true);
+  const serialized = json(candidate);
+  const checkRevision = () => {
+    let current: string | undefined;
+    try {
+      current = revision(readProjectFile(dir, "deck.json").toString("utf8"));
+    } catch (error) {
+      if (!missingFile(error)) throw error;
+    }
+    if (current !== p.diskRevision) {
+      throw new ProjectFileError("deck.json changed on disk. Reload it or save your edit to a copy.", 409);
+    }
+  };
+  checkRevision();
+  if (p.diskRevision !== revision(serialized)) {
+    writeAtomic(path, serialized, checkRevision);
+    p.diskRevision = revision(serialized);
+  }
+}
+
+/** Retained for callers explicitly saving a project snapshot. */
+export function saveProject(p: ProjectState): void {
+  saveProjectSettings(p);
+  writeDeckFile(p, p.manifest);
+}
 
 export function saveProjectSettings(p: ProjectState): void {
   const dir = projectDir(p.id);
@@ -78,89 +85,109 @@ export function saveProjectSettings(p: ProjectState): void {
   writeAtomic(join(dir, "settings.json"), json({ model: p.model, modelsByRuntime: p.modelsByRuntime }));
 }
 
+export interface ProjectLocation {
+  folder: string;
+  title: string;
+  slides: number;
+  openedAt?: number;
+}
+
+export function readDeckSummary(folder: string): { title: string; slides: number } | undefined {
+  try {
+    const deck = JSON.parse(readProjectFile(folder, "deck.json").toString("utf8")) as Deck;
+    if (!Array.isArray(deck.slides)) return;
+    return { title: typeof deck.title === "string" ? deck.title : "Untitled deck", slides: deck.slides.length };
+  } catch { /* unavailable or invalid deck */ }
+}
+
+export function saveProjectLocation(id: string, location: ProjectLocation): void {
+  const dir = projectDir(id);
+  mkdirSync(dir, { recursive: true });
+  writeAtomic(join(dir, "location.json"), json(location));
+}
+
+export function loadProjectLocation(id: string): ProjectLocation | undefined {
+  try {
+    const location = JSON.parse(readFileSync(join(projectDir(id), "location.json"), "utf8")) as ProjectLocation;
+    if (typeof location.folder === "string" && isAbsolute(location.folder)) return location;
+  } catch { /* managed project or unavailable profile metadata */ }
+}
+
+export function projectIds(): string[] {
+  const root = projectsRoot();
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^[a-zA-Z0-9_-]+$/.test(entry.name))
+    .map((entry) => entry.name);
+}
+
+export function projectEntryExists(p: ProjectState, path: string): boolean {
+  return existsSync(projectPath(deckFolder(p), path, true));
+}
+
 export function saveAsset(p: ProjectState, src: string, asset: ProjectAsset): void {
-  const abs = assetPath(p.id, src);
+  const abs = projectPath(deckFolder(p), src, true);
   mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, asset.bytes);
+  writeAtomic(abs, asset.bytes);
 }
 
-export function documentsDir(id: string): string {
-  return join(projectDir(id), "documents");
+function documentPath(docId: string): string {
+  if (!/^[A-Za-z0-9._-]+$/.test(docId)) throw new ProjectFileError("Invalid document ID.");
+  return `documents/${docId}.pdf`;
 }
 
-function safeDocId(docId: string): string {
-  if (!/^[A-Za-z0-9._-]+$/.test(docId)) throw new Error(`unsafe document id: ${docId}`);
-  return docId;
-}
-
-export function documentPdfPath(id: string, docId: string): string {
-  return join(documentsDir(id), `${safeDocId(docId)}.pdf`);
-}
-
-export function saveDocument(
-  p: ProjectState,
-  doc: ProjectDocument,
-  bytes: Uint8Array<ArrayBuffer>,
-): void {
-  const dir = documentsDir(p.id);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(documentPdfPath(p.id, doc.id), bytes);
-  saveDocumentIndex(p);
-}
-
-export function saveDocumentIndex(p: ProjectState): void {
-  const dir = documentsDir(p.id);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, "index.json"),
-    JSON.stringify({ version: 1, documents: [...p.documents.values()] }, null, 2) + "\n",
-  );
-}
-
-export function loadDocuments(id: string): Map<string, ProjectDocument> {
-  const documents = new Map<string, ProjectDocument>();
+export function readDocumentBytes(id: string, docId: string, folder?: string): Uint8Array<ArrayBuffer> | null {
   try {
-    const raw = JSON.parse(
-      readFileSync(join(documentsDir(id), "index.json"), "utf8"),
-    ) as { version?: number; documents?: ProjectDocument[] };
-    for (const doc of raw.documents ?? []) {
-      if (!doc || typeof doc.id !== "string") continue;
-      documents.set(doc.id, {
-        ...doc,
-        // Projects indexed before table extraction have no tables array.
-        tables: Array.isArray(doc.tables) ? doc.tables : [],
-      });
-    }
-  } catch {
-    /* older projects have no document index */
-  }
-  return documents;
-}
-
-export function readDocumentBytes(id: string, docId: string): Uint8Array<ArrayBuffer> | null {
-  try {
-    const buf = readFileSync(documentPdfPath(id, docId));
-    const bytes = new Uint8Array(buf.byteLength);
-    bytes.set(buf);
-    return bytes;
+    return new Uint8Array(readProjectFile(deckFolder({ id, folder }), documentPath(docId)));
   } catch {
     return null;
   }
 }
 
-export function deleteDocumentFiles(id: string, docId: string): void {
+export function deleteDocumentFiles(id: string, docId: string, folder?: string): void {
   try {
-    unlinkSync(documentPdfPath(id, docId));
-  } catch {
-    /* already missing */
+    unlinkSync(projectPath(deckFolder({ id, folder }), documentPath(docId)));
+  } catch (error) {
+    if (!missingFile(error)) throw error;
   }
 }
 
-export interface LoadedProject {
-  id: string;
+export function saveDocument(p: ProjectState, doc: ProjectDocument, bytes: Uint8Array<ArrayBuffer>): void {
+  const path = projectPath(deckFolder(p), documentPath(doc.id), true);
+  mkdirSync(dirname(path), { recursive: true });
+  writeAtomic(path, bytes);
+}
+
+export function saveDocumentIndex(p: ProjectState, documents = p.documents): void {
+  const path = projectPath(deckFolder(p), "documents/index.json", true);
+  mkdirSync(dirname(path), { recursive: true });
+  writeAtomic(path, json({ version: 1, documents: [...documents.values()] }));
+}
+
+function loadDocuments(folder: string): Map<string, ProjectDocument> {
+  const documents = new Map<string, ProjectDocument>();
+  try {
+    const raw = JSON.parse(readProjectFile(folder, "documents/index.json").toString("utf8")) as {
+      documents?: ProjectDocument[];
+    };
+    for (const doc of raw.documents ?? []) {
+      if (!doc || typeof doc.id !== "string" || !/^[A-Za-z0-9._-]+$/.test(doc.id)) continue;
+      documents.set(doc.id, { ...doc, tables: Array.isArray(doc.tables) ? doc.tables : [] });
+    }
+  } catch { /* projects can have no documents */ }
+  return documents;
+}
+
+export interface LoadedDeck {
   manifest: Deck;
   assets: Map<string, ProjectAsset>;
   documents: Map<string, ProjectDocument>;
+  diskRevision: string;
+}
+
+export interface LoadedProject extends LoadedDeck {
+  id: string;
+  folder?: string;
   model?: string;
   modelsByRuntime?: ProjectState["modelsByRuntime"];
   messages: ProjectState["session"]["messages"];
@@ -176,97 +203,90 @@ export function saveProjectSession(p: ProjectState): void {
   }));
 }
 
-function loadAssets(id: string, manifest: Deck): Map<string, ProjectAsset> {
+function loadAssets(folder: string, slides: Slide[]): Map<string, ProjectAsset> {
   const assets = new Map<string, ProjectAsset>();
-  const srcs = new Set<string>();
-  for (const s of manifest.slides) {
-    if (typeof s === "string") continue;
-    for (const src of slideImageSources(s)) srcs.add(src);
-  }
-
-  for (const src of srcs) {
+  for (const src of new Set(slides.flatMap((slide) => [...slideImageSources(slide)]))) {
     if (src.startsWith("data:")) continue;
-    let bytes: Uint8Array<ArrayBuffer>;
+    const mime = EXT_MIME[src.split(".").pop()?.toLowerCase() ?? ""];
+    if (!mime) continue;
     try {
-      const buf = readFileSync(assetPath(id, src));
-      bytes = new Uint8Array(buf.byteLength);
-      bytes.set(buf);
-    } catch {
-      continue; // checker reports the dangling reference
-    }
-    const ext = src.split(".").pop()?.toLowerCase() ?? "";
-    const mime = EXT_MIME[ext] ?? "application/octet-stream";
-    assets.set(src, { bytes, mime, ...(imageSize(bytes) ?? {}) });
+      const bytes = new Uint8Array(readProjectFile(folder, src));
+      assets.set(src, { bytes, mime, ...(imageSize(bytes) ?? {}) });
+    } catch { /* checker reports the dangling reference */ }
   }
   return assets;
 }
 
-/** CLI-format decks keep slides in files; inline them for the server's model. */
-function inlineSlides(dir: string, manifest: Deck): Deck {
-  const slides = manifest.slides.map((s) => {
-    if (typeof s !== "string") return s;
-    const p = join(dir, s);
-    return JSON.parse(readFileSync(p, "utf8")) as Slide;
+export function readDeckFolder(folder: string, allowSplit = false): LoadedDeck {
+  let serialized: string;
+  try {
+    serialized = readProjectFile(folder, "deck.json").toString("utf8");
+  } catch (error) {
+    if (missingFile(error)) throw new ProjectFileError("The project folder or deck.json could not be found.", 404);
+    throw error;
+  }
+  let manifest: Deck;
+  try {
+    manifest = JSON.parse(serialized) as Deck;
+    if (!Array.isArray(manifest?.slides) || !manifest.slides.length) throw new Error();
+  } catch {
+    throw new ProjectFileError("deck.json must be valid JSON with at least one slide.", 422);
+  }
+  if (!allowSplit && manifest.slides.some((slide) => typeof slide === "string")) {
+    throw new ProjectFileError("This deck uses separate slide files. Import it as a copy to edit it.", 422);
+  }
+  const slides = manifest.slides.map((slide) => {
+    if (typeof slide !== "string") return slide;
+    try {
+      return JSON.parse(readProjectFile(folder, slide).toString("utf8")) as Slide;
+    } catch {
+      throw new ProjectFileError(`Could not read slide file: ${slide}`, 422);
+    }
   });
-  return { ...manifest, slides };
+  const [schemaError] = deckSchemaDiagnostics({ manifest, slideDocs: slides.map((doc) => ({ doc })) });
+  if (schemaError) throw new ProjectFileError(schemaError.message, 422);
+  return {
+    manifest: { ...manifest, slides },
+    assets: loadAssets(folder, slides),
+    documents: loadDocuments(folder),
+    diskRevision: revision(serialized),
+  };
+}
+
+export function readProject(id: string, folder?: string): LoadedProject {
+  const deck = readDeckFolder(deckFolder({ id, folder }), !folder);
+  let model: string | undefined;
+  let modelsByRuntime: LoadedProject["modelsByRuntime"];
+  let messages: ProjectState["session"]["messages"] = [];
+  let codexThread: LoadedProject["codexThread"];
+  const dir = projectDir(id);
+  try {
+    const session = JSON.parse(readFileSync(join(dir, "session.json"), "utf8"));
+    if (Array.isArray(session.messages)) messages = session.messages;
+    const thread = session.codexThread;
+    if (typeof thread?.id === "string" && thread.id && Number.isInteger(thread.messageCount) &&
+        thread.messageCount > 0 && thread.messageCount <= messages.length) {
+      codexThread = { id: thread.id, messageCount: thread.messageCount };
+    }
+  } catch { /* projects can have no session */ }
+  try {
+    const settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as {
+      model?: unknown; modelsByRuntime?: { api?: unknown; codex?: unknown };
+    };
+    if (typeof settings.model === "string" && settings.model.trim()) model = settings.model.trim();
+    const { api, codex } = settings.modelsByRuntime ?? {};
+    modelsByRuntime = {
+      ...(typeof api === "string" && api && agentRuntime(api) === "api" ? { api } : {}),
+      ...(typeof codex === "string" && agentRuntime(codex) === "codex" ? { codex } : {}),
+    };
+  } catch { /* projects can have no saved model */ }
+  return { ...deck, id, folder, messages, model, modelsByRuntime, codexThread };
 }
 
 export function loadProject(id: string): LoadedProject | null {
-  const dir = projectDir(id);
   try {
-    const raw = JSON.parse(readFileSync(join(dir, "deck.json"), "utf8")) as Deck;
-    const manifest = inlineSlides(dir, raw);
-    let model: string | undefined;
-    let modelsByRuntime: LoadedProject["modelsByRuntime"];
-    let messages: ProjectState["session"]["messages"] = [];
-    let codexThread: LoadedProject["codexThread"];
-    try {
-      const session = JSON.parse(readFileSync(join(dir, "session.json"), "utf8"));
-      if (Array.isArray(session.messages)) messages = session.messages;
-      const thread = session.codexThread;
-      if (typeof thread?.id === "string" && thread.id && Number.isInteger(thread.messageCount) &&
-          thread.messageCount > 0 && thread.messageCount <= messages.length) {
-        codexThread = { id: thread.id, messageCount: thread.messageCount };
-      }
-    } catch { /* projects can have no session */ }
-    try {
-      const settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as {
-        model?: unknown; modelsByRuntime?: { api?: unknown; codex?: unknown };
-      };
-      if (typeof settings.model === "string" && settings.model.trim()) model = settings.model.trim();
-      const { api, codex } = settings.modelsByRuntime ?? {};
-      modelsByRuntime = {
-        ...(typeof api === "string" && api && agentRuntime(api) === "api" ? { api } : {}),
-        ...(typeof codex === "string" && agentRuntime(codex) === "codex" ? { codex } : {}),
-      };
-    } catch { /* projects can have no saved model */ }
-    return {
-      id,
-      manifest,
-      assets: loadAssets(id, manifest),
-      documents: loadDocuments(id),
-      model,
-      modelsByRuntime,
-      messages,
-      codexThread,
-    };
+    return readProject(id, loadProjectLocation(id)?.folder);
   } catch {
     return null;
   }
-}
-
-export function loadAllProjects(): LoadedProject[] {
-  const root = projectsRoot();
-  if (!existsSync(root)) return [];
-  const out: LoadedProject[] = [];
-  for (const entry of readdirSync(root)) {
-    try {
-      if (!statSync(join(root, entry)).isDirectory()) continue;
-    } catch {
-      continue;
-    }
-    const p = loadProject(entry);
-    if (p) out.push(p);
-  }
-  return out;
 }

@@ -222,10 +222,24 @@ function finishReasonOf(
   return "other";
 }
 
-function usageOf(message: AIMessageChunk | undefined): ProviderUsage | undefined {
+function usageOf(message: AIMessageChunk | undefined, protocol: LangChainProtocol): ProviderUsage | undefined {
   const usage = message?.usage_metadata;
+  const metadata = message?.response_metadata;
+  const rawUsage = metadata?.usage as Record<string, number | null | undefined> | null | undefined;
+  const responses = protocol === "responses";
+  const cacheRead = usage?.input_token_details?.cache_read;
+  // LangChain fills missing counts with zero when normalizing and merging
+  // OpenAI usage. The terminal Responses event also normalizes absent usage.
+  if (protocol !== "anthropic" && (rawUsage !== undefined || responses && Array.isArray(metadata?.output))) {
+    if (!rawUsage || Object.keys(rawUsage).length === 0) return undefined;
+    return {
+      inputTokens: (responses ? rawUsage.input_tokens : rawUsage.prompt_tokens) ?? undefined,
+      outputTokens: (responses ? rawUsage.output_tokens : rawUsage.completion_tokens) ?? undefined,
+      totalTokens: rawUsage.total_tokens ?? undefined,
+      ...(typeof cacheRead === "number" ? { cacheReadTokens: cacheRead } : {}),
+    };
+  }
   if (!usage) return undefined;
-  const cacheRead = usage.input_token_details?.cache_read;
   return {
     inputTokens: usage.input_tokens,
     outputTokens: usage.output_tokens,
@@ -258,7 +272,7 @@ export class LangChainProvider implements AgentProvider {
     let streamedText = "";
 
     try {
-      const stream = await bound.stream(toLangChainMessages(messages, this.protocol));
+      const stream = await bound.stream(toLangChainMessages(messages, this.protocol), { signal: opts?.signal });
       for await (const chunk of stream) {
         aggregated = aggregated ? aggregated.concat(chunk) : chunk;
         const delta = chunk.text ?? "";
@@ -277,10 +291,10 @@ export class LangChainProvider implements AgentProvider {
     const text = aggregated?.text || streamedText;
     if (!streamedText && text) opts?.onText?.(text);
 
-    const toolCalls: ToolCall[] = (aggregated?.tool_calls ?? [])
+    const toolCalls: ToolCall[] = [...(aggregated?.tool_calls ?? []), ...(aggregated?.invalid_tool_calls ?? [])]
       .map((tc, i) => ({
         id: tc.id || `call_${i}`,
-        name: tc.name,
+        name: tc.name ?? "",
         args: parseArgs(tc.args),
       }))
       .filter((tc) => tc.name !== "");
@@ -291,7 +305,7 @@ export class LangChainProvider implements AgentProvider {
       throw new Error(`LangChain provider stopped the response: ${errorMessage(meta.error ?? meta)}`);
     }
 
-    const usage = usageOf(aggregated);
+    const usage = usageOf(aggregated, this.protocol);
     if (toolCalls.length > 0) {
       return {
         text: text || undefined,
@@ -337,6 +351,7 @@ export function createLangChainProvider(opts: LangChainProviderOptions): AgentPr
         model: opts.model,
         apiKey: opts.apiKey,
         maxTokens: 16000,
+        maxRetries: 0,
         streaming: true,
         clientOptions: {
           ...configuration,
@@ -351,6 +366,7 @@ export function createLangChainProvider(opts: LangChainProviderOptions): AgentPr
     apiKey: opts.apiKey,
     streaming: true,
     streamUsage: process.env.AGENT_LANGCHAIN_STREAM_USAGE !== "off",
+    maxRetries: 0,
     useResponsesApi: opts.protocol === "responses",
     configuration,
     ...(opts.protocol === "responses"

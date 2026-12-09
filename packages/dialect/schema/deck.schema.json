@@ -138,7 +138,8 @@
         { "$ref": "#/$defs/tableElement" },
         { "$ref": "#/$defs/sequenceDiagramElement" },
         { "$ref": "#/$defs/flowchartElement" },
-        { "$ref": "#/$defs/compositionElement" }
+        { "$ref": "#/$defs/compositionElement" },
+        { "$ref": "#/$defs/timelineElement" }
       ]
     },
 
@@ -428,6 +429,32 @@
         "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
       },
       "required": ["x", "y", "w", "h"],
+      "additionalProperties": false
+    },
+
+    "timelineElement": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "type": { "const": "timeline" },
+        "role": { "type": "string", "maxLength": 40 },
+        "box": { "$ref": "#/$defs/box" },
+        "milestones": {
+          "type": "array", "minItems": 1, "maxItems": 64,
+          "items": {
+            "type": "object",
+            "properties": {
+              "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+              "label": { "type": "string", "pattern": "\\S", "maxLength": 160 }
+            },
+            "required": ["date", "label"],
+            "additionalProperties": false
+          }
+        },
+        "alt": { "type": "string", "maxLength": 500 },
+        "ext": { "type": "object" }
+      },
+      "required": ["id", "type", "box", "milestones"],
       "additionalProperties": false
     },
 

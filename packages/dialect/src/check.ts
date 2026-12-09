@@ -60,7 +60,7 @@ export function subschemaErrors(ref: string, doc: unknown): string[] {
   return v(doc) ? [] : (v.errors ?? []).map((e) => `${e.instancePath || "/"} ${e.message ?? ""}`.trim());
 }
 
-function schemaStage(bundle: DeckBundle): Diagnostic[] {
+export function deckSchemaDiagnostics(bundle: DeckBundle): Diagnostic[] {
   const diags: Diagnostic[] = [];
   if (!validateDeck(bundle.manifest)) diags.push(...ajvErrorsToDiagnostics(validateDeck.errors ?? [], undefined));
   bundle.slideDocs.forEach((sd, i) => {
@@ -268,7 +268,7 @@ function shapeStage(bundle: DeckBundle): Diagnostic[] {
         if (subschemaErrors(`${el.type}Element`, el).length > 0) return;
         const layout = resolveDiagram(el);
         if ("error" in layout) {
-          const code = el.type === "flowchart" ? "FLOWCHART_LAYOUT" : "SEQUENCE_LAYOUT";
+          const code = el.type === "sequenceDiagram" ? "SEQUENCE_LAYOUT" : `${el.type.toUpperCase()}_LAYOUT`;
           diags.push({ level: "error", code, slide: i, target: el.id, message: layout.error, fixes: [] });
         }
         return;
@@ -476,7 +476,7 @@ function furnitureStage(bundle: DeckBundle): Diagnostic[] {
 
 export function checkDeck(bundle: DeckBundle, opts: CheckOptions = {}): Diagnostic[] {
   const diags: Diagnostic[] = [];
-  diags.push(...schemaStage(bundle));
+  diags.push(...deckSchemaDiagnostics(bundle));
   diags.push(...idStage(bundle));
   diags.push(...layoutStage(bundle));
   diags.push(...geometryStage(bundle, opts.overlapThreshold ?? 0.25));

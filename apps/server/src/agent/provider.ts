@@ -27,6 +27,7 @@ export interface ToolSpec {
 }
 
 export interface ProviderStreamOpts {
+  signal?: AbortSignal;
   onText?: (t: string) => void;
   /** Model reasoning / thinking summary, kept separate from the final answer. */
   onReasoning?: (t: string) => void;
