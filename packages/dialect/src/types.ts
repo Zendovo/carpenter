@@ -303,7 +303,23 @@ export interface FlowchartElement {
   ext?: Record<string, unknown>;
 }
 
-export type DiagramElement = SequenceDiagramElement | FlowchartElement;
+export interface TimelineMilestone {
+  /** Calendar date in YYYY-MM-DD format. */
+  date: string;
+  label: string;
+}
+
+export interface TimelineElement {
+  id: string;
+  type: "timeline";
+  role?: string;
+  box: Box;
+  milestones: TimelineMilestone[];
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type DiagramElement = SequenceDiagramElement | FlowchartElement | TimelineElement;
 
 export type LayoutAlignment = "start" | "center" | "end" | "stretch";
 

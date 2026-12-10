@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { THEME_PRESETS } from "@carpenter/dialect";
 import { FONT_OPTIONS, fontOption } from "@carpenter/fonts";
-import { applyFonts, applyTheme, downloadDeck, importDeck, importPptx, redoDeck, renameProject, undoDeck } from "../actions.js";
+import { applyFonts, applyTheme, downloadDeck, redoDeck, renameProject, undoDeck } from "../actions.js";
 import { useStore } from "../state/store.js";
 import FurnitureDialog from "./FurnitureDialog.js";
 
-export default function TopBar() {
+export default function TopBar({ onProjects, onImport, onCopy }: {
+  onProjects: () => void;
+  onImport: () => void;
+  onCopy: () => void;
+}) {
   const title = useStore((s) => s.manifest?.title ?? "Untitled deck");
+  const folder = useStore((s) => s.projectFolder);
+  const saveError = useStore((s) => s.saveError ?? s.saveRequestError);
+  const pendingSaves = useStore((s) => s.pendingSaves);
   const canUndo = useStore((s) => s.canUndo);
   const canRedo = useStore((s) => s.canRedo);
   const chatBusy = useStore((s) => s.chatBusy);
@@ -21,11 +28,9 @@ export default function TopBar() {
       : [{ family: current, label: current, category: "sans" as const }, ...FONT_OPTIONS];
   const majorOption = fontOption(themeForTypography.fonts.major);
   const minorOption = fontOption(themeForTypography.fonts.minor);
-  const dirInput = useRef<HTMLInputElement>(null);
-  const pptxInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [furnitureOpen, setFurnitureOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(title);
@@ -36,12 +41,8 @@ export default function TopBar() {
     if (!editingTitle) setTitleDraft(title);
   }, [title, editingTitle]);
 
-  useEffect(() => {
-    const el = dirInput.current;
-    if (!el) return;
-    el.setAttribute("webkitdirectory", "");
-    el.setAttribute("directory", "");
-  }, []);
+  const projectBusy = busy || chatBusy || pendingSaves > 0;
+  const saveLabel = saveError ? "Save failed" : pendingSaves > 0 ? "Saving…" : chatBusy ? "Working" : "Saved";
 
   async function run(fn: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -79,9 +80,10 @@ export default function TopBar() {
   return (
     <header className="topbar">
       <div className="topcluster left">
-        <div className="logomark">
-          <img src="/carpenter-mark.png" alt="" />
-        </div>
+        <button type="button" className="btn ghost sm projects-back" disabled={busy || pendingSaves > 0} onClick={onProjects}>
+          <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+          Projects
+        </button>
         <div className="deckmeta">
           {editingTitle ? (
             <input
@@ -113,10 +115,13 @@ export default function TopBar() {
               {title}
             </button>
           )}
-          <span className={`savepill ${chatBusy ? "working" : ""}`}>
-            <span className="dot" />
-            {chatBusy ? "Working" : "Saved"}
-          </span>
+          <div className="project-editor-meta">
+            <span className={`savepill ${saveError ? "failed" : projectBusy ? "working" : ""}`} role="status">
+              <span className="dot" />
+              {saveLabel}
+            </span>
+            {folder && <span className="project-editor-path" title={folder}>{folder}</span>}
+          </div>
         </div>
       </div>
 
@@ -126,7 +131,7 @@ export default function TopBar() {
           title={`Deck theme: ${currentTheme}`}
           onClick={() => {
             setThemeOpen((o) => !o);
-            setImportOpen(false);
+            setProjectMenuOpen(false);
           }}
         >
           <span className="material-symbols-outlined">palette</span>
@@ -137,7 +142,7 @@ export default function TopBar() {
           onClick={() => {
             setFurnitureOpen(true);
             setThemeOpen(false);
-            setImportOpen(false);
+            setProjectMenuOpen(false);
           }}
         >
           <span className="material-symbols-outlined">web_asset</span>
@@ -159,67 +164,24 @@ export default function TopBar() {
           <span className="material-symbols-outlined">redo</span>
         </button>
         <span className="vsep" />
-        <button
-          className="btn ghost sm"
-          disabled={busy}
-          onClick={() => {
-            setImportOpen((o) => !o);
+        <button type="button" className="iconbtn" title="Project actions" aria-label="Project actions"
+          aria-expanded={projectMenuOpen} disabled={projectBusy} onClick={() => {
+            setProjectMenuOpen((open) => !open);
             setThemeOpen(false);
-          }}
-        >
-          <span className="material-symbols-outlined">folder_open</span>
-          Import
+          }}>
+          <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
         </button>
         <div className="importmenu">
-          {importOpen ? (
+          {projectMenuOpen && (
             <>
-              <div className="menu-scrim" onClick={() => setImportOpen(false)} />
+              <div className="menu-scrim" onClick={() => setProjectMenuOpen(false)} />
               <div className="layoutmenu">
-                <div className="menuhead">Import</div>
-                <button
-                  onClick={() => {
-                    setImportOpen(false);
-                    dirInput.current?.click();
-                  }}
-                >
-                  <span>Deck folder</span>
-                  <span className="slotcount">.json</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setImportOpen(false);
-                    pptxInput.current?.click();
-                  }}
-                >
-                  <span>PowerPoint</span>
-                  <span className="slotcount">.pptx</span>
-                </button>
+                <button onClick={() => { setProjectMenuOpen(false); onImport(); }}>Import as a project</button>
+                <button onClick={() => { setProjectMenuOpen(false); onCopy(); }}>Save a copy</button>
               </div>
             </>
-          ) : null}
+          )}
         </div>
-        <input
-          ref={dirInput}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
-            e.target.value = "";
-            if (files.length) void run(() => importDeck(files));
-          }}
-        />
-        <input
-          ref={pptxInput}
-          type="file"
-          accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void run(() => importPptx(file));
-          }}
-        />
         <button className="btn ghost sm" disabled={busy} onClick={() => startPresenting(activeSlide)}>
           <span className="material-symbols-outlined">play_arrow</span>
           Present

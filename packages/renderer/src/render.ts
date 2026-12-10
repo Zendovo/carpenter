@@ -30,6 +30,7 @@ import { renderTable } from "./table.js";
 
 const ALIGN: Record<string, string> = { left: "left", center: "center", right: "right", justify: "justify" };
 const VALIGN: Record<string, string> = { top: "flex-start", middle: "center", bottom: "flex-end" };
+const DIAGRAM_LABEL = { sequenceDiagram: "Sequence diagram", flowchart: "Flowchart", timeline: "Timeline" };
 
 function runHtml(r: Run, slot: SlotStyle | undefined, theme: Theme): string {
   const size = r.size ?? slot?.size;
@@ -161,7 +162,7 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
       const content = "elements" in diagram
         ? diagram.elements.map((child, index) => elementHtml(child, "", `${markerId}-${index}`, true)).join("")
         : "";
-      const label = el.alt ?? (el.type === "flowchart" ? "Flowchart" : "Sequence diagram");
+      const label = el.alt ?? DIAGRAM_LABEL[el.type];
       return `<div class="${cls.trim()}" ${attrs} style="${pos}" role="group" aria-label="${esc(label)}">${content}</div>`;
     }
     const textAttrs = part ? `data-composed-text="${esc(el.id)}"` : attrs;

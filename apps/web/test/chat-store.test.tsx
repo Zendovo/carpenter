@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import type { DrawMark } from "@carpenter/dialect";
 import { useStore } from "../src/state/store.js";
 
 test("chat store: streaming prose on a tool turn folds into reasoning", () => {
@@ -49,4 +50,65 @@ test("chat store: annotations dedupe, remove and clear", () => {
   assert.deepEqual(useStore.getState().annotations, [{ slide: 2, elementId: "s2.body" }]);
   s.clearAnnotations();
   assert.deepEqual(useStore.getState().annotations, []);
+});
+
+test("chat store: markup adds, updates, undoes and clears", () => {
+  useStore.setState({ marks: [], editingMarkId: null, markupMode: false, drawTool: null });
+  const mark = (n: number): DrawMark => ({
+    id: `m${n}`,
+    n,
+    slide: 1,
+    slideId: "s1",
+    intent: "change",
+    tool: "pen",
+    box: { x: 10, y: 10, w: 40, h: 20 },
+    points: [{ x: 10, y: 10 }, { x: 50, y: 30 }],
+  });
+  const s = useStore.getState();
+  s.addMark(mark(2));
+  s.addMark(mark(1));
+  assert.deepEqual(useStore.getState().marks.map((m) => m.n), [1, 2]);
+
+  s.updateMark("m1", { intent: "destructive", action: "remove", label: "delete" });
+  assert.deepEqual(
+    useStore.getState().marks.find((m) => m.id === "m1"),
+    { ...mark(1), intent: "destructive", action: "remove", label: "delete" },
+  );
+
+  s.editMark("m1");
+  assert.equal(useStore.getState().editingMarkId, "m1");
+  s.removeMark("m1");
+  assert.deepEqual(useStore.getState().marks.map((m) => m.id), ["m2"]);
+  assert.equal(useStore.getState().editingMarkId, null);
+
+  s.undoMark();
+  assert.deepEqual(useStore.getState().marks, []);
+
+  s.addMark(mark(3));
+  s.clearMarks();
+  assert.deepEqual(useStore.getState().marks, []);
+});
+
+test("chat store: entering markup clears selection and the shape tool", () => {
+  useStore.setState({ markupMode: false, drawTool: "scribble", selectedId: "s1.title" });
+  useStore.getState().setMarkupMode(true);
+  assert.equal(useStore.getState().markupMode, true);
+  assert.equal(useStore.getState().drawTool, null);
+  assert.equal(useStore.getState().selectedId, null);
+  useStore.getState().setDrawTool("line");
+  assert.equal(useStore.getState().markupMode, false);
+  assert.equal(useStore.getState().drawTool, "line");
+});
+
+test("switching slides clears the chat target and keeps attached annotations", () => {
+  const annotation = { slide: 1, elementId: "s1.title", text: "Shorten this" };
+  useStore.setState({ activeSlide: 0, selectedId: "s1.title", annotations: [annotation] });
+
+  useStore.getState().setActive(0);
+  assert.equal(useStore.getState().selectedId, "s1.title");
+
+  useStore.getState().setActive(1);
+  assert.equal(useStore.getState().activeSlide, 1);
+  assert.equal(useStore.getState().selectedId, null);
+  assert.deepEqual(useStore.getState().annotations, [annotation]);
 });

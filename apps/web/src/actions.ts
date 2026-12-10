@@ -21,8 +21,6 @@ import {
   addSlideRequest,
   deleteSlideRequest,
   exportDeck,
-  importDeckRequest,
-  importPptxRequest,
   patchSlide,
   redoRequest,
   renameProjectRequest,
@@ -85,7 +83,7 @@ async function refresh(): Promise<void> {
  * pipeline (and the same checker gate) the agent uses. `at` is the drop point
  * in stage coordinates; without it the image is centred on the canvas.
  */
-export async function addImage(file: File, at?: { x: number; y: number }): Promise<void> {
+export async function addImage(file: File | string, at?: { x: number; y: number }): Promise<void> {
   const st = useStore.getState();
   if (!st.projectId) return;
   const doc = st.slideDocs[st.activeSlide]?.doc;
@@ -103,13 +101,13 @@ export async function addImage(file: File, at?: { x: number; y: number }): Promi
 
     const slides = useStore.getState().slideDocs.map((sd) => sd.doc);
     const el = {
-      id: uniqueId(slides, slug(file.name)),
+      id: uniqueId(slides, slug(asset.name)),
       type: "image" as const,
       role: "image",
       box: { x, y, w, h },
       src: asset.src,
       fit: "contain" as const,
-      alt: file.name,
+      alt: asset.name,
     };
 
     const r = await patchSlide(st.projectId, doc.id, [{ op: "add", path: "/elements/-", value: el }]);
@@ -117,6 +115,7 @@ export async function addImage(file: File, at?: { x: number; y: number }): Promi
     await refresh();
     useStore.getState().select(el.id);
   } catch (e) {
+    if (typeof file === "string") throw e;
     report(e);
   }
 }
@@ -125,7 +124,7 @@ export async function addImage(file: File, at?: { x: number; y: number }): Promi
  * Upload a PDF as source material. It is extracted and indexed server-side;
  * the agent sees a compact document card and uses document tools to read it.
  */
-export async function attachDocument(file: File): Promise<void> {
+export async function attachDocument(file: File | string): Promise<void> {
   const st = useStore.getState();
   if (!st.projectId) return;
   try {
@@ -140,6 +139,7 @@ export async function attachDocument(file: File): Promise<void> {
         `Ask me to build a deck from it, or to summarize a section.${warning}`,
     });
   } catch (e) {
+    if (typeof file === "string") throw e;
     report(e);
   }
 }
@@ -569,56 +569,6 @@ export async function reorderSlides(order: string[]): Promise<void> {
   }
 }
 
-export async function importDeck(files: File[]): Promise<void> {
-  if (files.length === 0) return;
-  try {
-    const p = await importDeckRequest(files);
-    localStorage.setItem("carpenter.project", p.id);
-    useStore
-      .getState()
-      .setProject(p.id, p.manifest, p.slideDocs, { canUndo: p.canUndo, canRedo: p.canRedo, model: p.model });
-  } catch (e) {
-    report(e);
-  }
-}
-
-/** Import a .pptx as a new editable deck. */
-export async function importPptx(file: File): Promise<void> {
-  try {
-    const p = await importPptxRequest(file);
-    localStorage.setItem("carpenter.project", p.id);
-    const st = useStore.getState();
-    st.setProject(p.id, p.manifest, p.slideDocs, { canUndo: p.canUndo, canRedo: p.canRedo, model: p.model });
-    if (p.warnings && p.warnings.length > 0) {
-      st.addChat({
-        kind: "system",
-        text: `imported ${file.name} with ${p.warnings.length} warning(s): ${p.warnings.slice(0, 3).join("; ")}`,
-      });
-    } else {
-      st.addChat({ kind: "system", text: `imported ${file.name}` });
-    }
-  } catch (e) {
-    report(e);
-  }
-}
-
-/** Create a fresh deck and swap the workspace over to it. */
-export async function newDeck(): Promise<void> {
-  try {
-    const res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Untitled deck" }),
-    });
-    const j = (await res.json().catch(() => null)) as (ProjectPayload & { error?: string }) | null;
-    if (!res.ok || !j?.id) throw new Error(j?.error ?? `could not create deck (${res.status})`);
-    localStorage.setItem("carpenter.project", j.id);
-    useStore.getState().setProject(j.id, j.manifest, j.slideDocs, {
-      canUndo: j.canUndo,
-      canRedo: j.canRedo,
-      model: j.model,
-    });
-  } catch (e) {
-    report(e);
-  }
+export function activateProject(project: ProjectPayload): void {
+  useStore.getState().setProject(project.id, project.manifest, project.slideDocs, project);
 }

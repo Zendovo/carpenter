@@ -8,6 +8,7 @@ import {
   ToolMessage,
 } from "@langchain/core/messages";
 import { FakeListChatModel, FakeStreamingChatModel } from "@langchain/core/utils/testing";
+import { ChatGenerationChunk } from "@langchain/core/outputs";
 import {
   LangChainProvider,
   anthropicBaseUrl,
@@ -171,6 +172,22 @@ test("langchain: forwards provider reasoning deltas", async () => {
 
   assert.equal(result.text, "Done.");
   assert.equal(reasoning.join(""), "Plan the deck. ");
+});
+
+test("langchain: malformed tool JSON reaches the tool's BAD_ARGS validation", async () => {
+  // FakeStreamingChatModel drops invalid_tool_calls while cloning its chunks.
+  // Yield the actual streaming shape from a minimal test model instead.
+  class MalformedModel extends FakeStreamingChatModel {
+    async *_streamResponseChunks() {
+      yield new ChatGenerationChunk({ text: "", message: new AIMessageChunk({ content: "",
+        tool_call_chunks: [{ id: "bad-json", name: "patch_slide", index: 0, args: "not-json", type: "tool_call_chunk" }],
+      }) });
+    }
+  }
+  const model = new MalformedModel({});
+  const provider = new LangChainProvider({ model, protocol: "openai" });
+  const result = await provider.complete([{ role: "user", content: "edit" }], []);
+  assert.deepEqual(result.toolCalls, [{ id: "bad-json", name: "patch_slide", args: {} }]);
 });
 
 test("langchain: maps a truncated response to finishReason length", async () => {

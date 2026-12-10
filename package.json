@@ -8,6 +8,7 @@
     "apps/*"
   ],
   "scripts": {
+    "start": "npm run build -w apps/web && tsx apps/server/src/index.ts --serve-web",
     "dev": "concurrently -n srv,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "tsx watch apps/server/src/index.ts",
     "dev:web": "npm run dev -w apps/web",
@@ -16,7 +17,8 @@
     "fix": "tsx packages/cli/src/index.ts fix examples/hello",
     "render": "tsx packages/cli/src/index.ts render examples/hello",
     "export": "tsx packages/cli/src/index.ts export examples/hello",
-    "test": "tsx --test packages/dialect/test/*.test.ts packages/fonts/test/*.test.ts packages/renderer/test/*.test.ts packages/writer/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.tsx"
+    "test": "tsx --test packages/dialect/test/*.test.ts packages/fonts/test/*.test.ts packages/renderer/test/*.test.ts packages/writer/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.tsx",
+    "eval:agent": "node --env-file-if-exists=.env --import tsx apps/server/src/agent/eval/run.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

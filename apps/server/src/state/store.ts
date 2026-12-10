@@ -1,15 +1,26 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import {
   applyPatches, checkDeck, subschemaErrors,
   DEFAULT_LAYOUTS, DEFAULT_LAYOUT_ID, DEFAULT_THEME, deckLayouts, findLayout,
   layoutPlaceholderElements,
-  type AgentRuntime, type Deck, type DeckBundle, type DeckFurniture, type Diagnostic, type Layout, type PatchOp, type Slide, type SlideDoc, type Theme,
+  slideImageSources, type ChatMessage, type Deck, type DeckBundle, type DeckFurniture, type Diagnostic, type Layout, type PatchOp, type Slide, type SlideDoc, type Theme,
 } from "@carpenter/dialect";
 import type { ProviderMessage } from "../agent/provider.js";
+import type { AgentRuntime } from "@carpenter/dialect";
 import { defaultAgentModel } from "../agent/provider.js";
 import type { ProjectDocument } from "../documents/types.js";
 import { documentCard } from "../documents/types.js";
-import { loadAllProjects, saveAsset, saveProject } from "./persist.js";
+import {
+  deckFolder, loadProject, loadProjectLocation, projectDir, projectEntryExists, projectIds, projectsRoot, readDeckFolder, readDeckSummary, readDocumentBytes,
+  readProject, saveAsset, saveDocument, saveDocumentIndex, saveProjectLocation,
+  saveProjectSettings, writeDeckFile, type LoadedProject,
+} from "./persist.js";
+import { containsFolder, removeProjectEntry } from "./project-deletion.js";
+import { forgetProjectPreview, invalidateProjectPreview, projectPreview } from "./project-previews.js";
+import { chatView } from "./chats.js";
+import { ProjectFileError, projectPath } from "./project-files.js";
 
 export interface PatchEntry {
   seq: number;
@@ -22,6 +33,11 @@ export interface PatchEntry {
 }
 
 export interface SessionState {
+  chatId: string;
+  history?: ChatMessage[];
+  inFlight?: boolean;
+  turnId?: string;
+  completedRunId?: string;
   messages: ProviderMessage[];
   busy: boolean;
   /** Number of screenshot inspections used in the current run. */
@@ -47,13 +63,20 @@ export interface ProjectVisual {
 export interface ProjectState {
   id: string;
   manifest: Deck;
+  folder?: string;
+  deleted?: boolean;
+  diskRevision?: string;
+  saveError?: string;
+  unsavedDeck?: Deck;
   assets: Map<string, ProjectAsset>;
   documents: Map<string, ProjectDocument>;
   visuals: Map<string, ProjectVisual>;
   patchLog: PatchEntry[];
   undoStack: Deck[];
   redoStack: Deck[];
+  /** Session bound to the current invocation. Selection lives in the chat index. */
   session: SessionState;
+  chatSessions: Map<string, SessionState>;
   /** Selected agent model for this deck; persisted alongside the deck. */
   model: string;
   modelsByRuntime?: Partial<Record<AgentRuntime, string>>;
@@ -102,7 +125,7 @@ export function newDocumentId(p: ProjectState, name: string): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, 40) || "document";
   let id = `doc-${base}`;
-  for (let n = 2; p.documents.has(id); n++) id = `doc-${base}-${n}`;
+  for (let n = 2; p.documents.has(id) || projectEntryExists(p, `documents/${id}.pdf`); n++) id = `doc-${base}-${n}`;
   return id;
 }
 
@@ -114,70 +137,237 @@ export function removeDocument(p: ProjectState, docId: string): boolean {
   return p.documents.delete(docId);
 }
 
-export function createProject(title = "Untitled deck"): ProjectState {
-  const p: ProjectState = {
-    id: randomUUID(),
-    manifest: seedDeck(title),
-    assets: new Map(),
-    documents: new Map(),
+function projectState(
+  id: string,
+  manifest: Deck,
+  assets = new Map<string, ProjectAsset>(),
+  documents = new Map<string, ProjectDocument>(),
+): ProjectState {
+  const session: SessionState = { chatId: "default", messages: [], busy: false };
+  return {
+    id, manifest, assets, documents,
     visuals: new Map(),
     patchLog: [],
     undoStack: [],
     redoStack: [],
-    session: { messages: [], busy: false },
+    session,
+    chatSessions: new Map([[session.chatId, session]]),
     model: defaultAgentModel(),
   };
-  projects.set(p.id, p);
-  saveProject(p);
-  return p;
 }
 
-/** Adopt an imported deck (new id), persisting it and its assets. */
-export function adoptProject(manifest: Deck, assets: Map<string, ProjectAsset>): ProjectState {
-  const p: ProjectState = {
-    id: randomUUID(),
-    manifest,
-    assets,
-    documents: new Map(),
-    visuals: new Map(),
-    patchLog: [],
-    undoStack: [],
-    redoStack: [],
-    session: { messages: [], busy: false },
-    model: defaultAgentModel(),
-  };
-  projects.set(p.id, p);
-  saveProject(p);
-  for (const [src, asset] of assets) saveAsset(p, src, asset);
-  return p;
-}
-
-// Projects survive restarts: the disk store is the source of truth.
-for (const loaded of loadAllProjects()) {
-  projects.set(loaded.id, {
-    id: loaded.id,
-    manifest: loaded.manifest,
-    assets: loaded.assets,
-    documents: loaded.documents,
-    visuals: new Map(),
-    patchLog: [],
-    undoStack: [],
-    redoStack: [],
-    session: { messages: loaded.messages, codexThread: loaded.codexThread, busy: false },
-    model: loaded.model ?? defaultAgentModel(),
-    modelsByRuntime: loaded.modelsByRuntime,
+function remember(p: ProjectState): void {
+  if (!p.folder) return;
+  saveProjectLocation(p.id, {
+    folder: p.folder,
+    title: p.manifest.title ?? "Untitled deck",
+    slides: p.manifest.slides.length,
+    openedAt: Date.now(),
   });
 }
 
-export const getProject = (id: string): ProjectState | undefined => projects.get(id);
+function initializeProject(
+  p: ProjectState,
+  folder?: string,
+  source?: ProjectState,
+  useExistingFolder = false,
+): ProjectState {
+  if (folder) {
+    if (existsSync(projectsRoot()) && containsFolder(realpathSync(projectsRoot()), folder)) {
+      throw new ProjectFileError("Choose a folder outside Carpenter’s private project storage.");
+    }
+    if (useExistingFolder) {
+      if (existsSync(projectPath(folder, "deck.json", true))) {
+        throw new ProjectFileError("This folder already has a deck.json. Use Open project.", 409);
+      }
+    } else {
+      try {
+        mkdirSync(folder);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+          throw new ProjectFileError("Choose a name for a new project folder.", 409);
+        }
+        throw error;
+      }
+    }
+    p.folder = folder;
+  } else {
+    mkdirSync(projectDir(p.id), { recursive: true });
+  }
+  try {
+    for (const [src, asset] of p.assets) saveAsset(p, src, asset);
+    if (source) {
+      for (const doc of source.documents.values()) {
+        const bytes = readDocumentBytes(source.id, doc.id, source.folder);
+        if (!bytes) throw new ProjectFileError(`Could not copy attachment: ${doc.name}`, 422);
+        saveDocument(p, doc, bytes);
+      }
+      if (p.documents.size) saveDocumentIndex(p);
+    }
+    saveProjectSettings(p);
+    remember(p);
+    writeDeckFile(p, p.manifest);
+  } catch (error) {
+    if (folder && !useExistingFolder) rmSync(folder, { recursive: true, force: true });
+    rmSync(projectDir(p.id), { recursive: true, force: true });
+    throw error;
+  }
+  projects.set(p.id, p);
+  return p;
+}
 
-export const listProjects = () =>
-  [...projects.values()].map((p) => ({ id: p.id, title: p.manifest.title, slides: p.manifest.slides.length }));
+export function createProject(title = "Untitled deck", folder?: string, useExistingFolder = false): ProjectState {
+  return initializeProject(projectState(randomUUID(), seedDeck(title)), folder, undefined, useExistingFolder);
+}
 
-export function projectPayload(p: ProjectState) {
+export function adoptProject(manifest: Deck, assets: Map<string, ProjectAsset>, folder?: string): ProjectState {
+  return initializeProject(projectState(randomUUID(), manifest, assets), folder);
+}
+
+export function importProjectFolder(source: string, destination: string): ProjectState {
+  const loaded = readDeckFolder(source, true);
+  const project = projectState(randomUUID(), loaded.manifest, loaded.assets, loaded.documents);
+  project.folder = source;
+  return copyProject(project, destination);
+}
+
+export function copyProject(source: ProjectState, folder: string): ProjectState {
+  if (source.session.busy) throw new ProjectFileError("Wait for the agent before copying this project.", 409);
+  const manifest = source.unsavedDeck ?? source.manifest;
+  for (const slide of manifest.slides as Slide[]) {
+    for (const src of slideImageSources(slide)) {
+      if (!src.startsWith("data:") && !source.assets.has(src)) {
+        throw new ProjectFileError(`Could not copy missing image: ${src}`, 422);
+      }
+    }
+  }
+  const copy = projectState(randomUUID(), manifest, new Map(source.assets), new Map(source.documents));
+  copy.model = source.model;
+  copy.modelsByRuntime = source.modelsByRuntime;
+  return initializeProject(copy, folder, source);
+}
+
+function restoreProject(loaded: LoadedProject): ProjectState {
+  const p = projectState(loaded.id, loaded.manifest, loaded.assets, loaded.documents);
+  p.folder = loaded.folder;
+  p.diskRevision = loaded.diskRevision;
+  Object.assign(p.session, loaded.session);
+  p.model = loaded.model ?? p.model;
+  p.modelsByRuntime = loaded.modelsByRuntime;
+  const previous = projects.get(p.id);
+  if (previous) previous.deleted = true;
+  projects.set(p.id, p);
+  return p;
+}
+
+export function getProject(id: string): ProjectState | undefined {
+  const active = projects.get(id);
+  if (active) return active;
+  const loaded = loadProject(id);
+  if (loaded) return restoreProject(loaded);
+}
+
+function hasDeck(folder: string): boolean {
+  try {
+    return existsSync(projectPath(folder, "deck.json"));
+  } catch {
+    return false;
+  }
+}
+
+export function openProjectFolder(folder: string, relocateId?: string): ProjectState {
+  const entries = projectIds();
+  if (existsSync(projectsRoot())) {
+    const root = realpathSync(projectsRoot());
+    if (containsFolder(root, folder)) {
+      const managed = entries.find((id) => folder === join(root, id) && !loadProjectLocation(id));
+      if (managed && !relocateId) return openRecentProject(managed);
+      throw new ProjectFileError("Choose a folder outside Carpenter’s private project storage.");
+    }
+  }
+  const registered = entries.find((id) => loadProjectLocation(id)?.folder === folder);
+  if (relocateId && registered && registered !== relocateId) {
+    throw new ProjectFileError("That folder is already registered as another project.", 409);
+  }
+  if (relocateId) {
+    const previous = loadProjectLocation(relocateId);
+    if (!previous || (previous.folder !== folder && hasDeck(previous.folder))) {
+      throw new ProjectFileError("Only a missing project can be relocated.", 409);
+    }
+  }
+  const id = relocateId ?? registered ?? randomUUID();
+  const current = projects.get(id);
+  if (current?.session.busy && current.folder !== folder) {
+    throw new ProjectFileError("Wait for the agent before relocating this project.", 409);
+  }
+  if (!hasDeck(folder)) throw new ProjectFileError("The project folder or deck.json could not be found.", 404);
+  if (current?.session.busy || (current?.saveError && current.folder === folder)) return current;
+  const loaded = readProject(id, folder);
+  if (current?.folder === folder && current.diskRevision === loaded.diskRevision) {
+    // A file used by the deck can change independently of deck.json.
+    for (const slide of loaded.manifest.slides as Slide[]) {
+      for (const src of slideImageSources(slide)) current.assets.delete(src);
+    }
+    for (const [src, asset] of loaded.assets) current.assets.set(src, asset);
+    current.documents = loaded.documents;
+    remember(current);
+    return current;
+  }
+  saveProjectLocation(id, {
+    folder,
+    title: loaded.manifest.title ?? "Untitled deck",
+    slides: loaded.manifest.slides.length,
+    openedAt: Date.now(),
+  });
+  return restoreProject(loaded);
+}
+
+export function reloadProject(p: ProjectState): ProjectState {
+  if (p.session.busy) throw new ProjectFileError("Wait for the agent before reloading.", 409);
+  return restoreProject(readProject(p.id, p.folder));
+}
+
+export function openRecentProject(id: string): ProjectState {
+  const location = loadProjectLocation(id);
+  if (location) return openProjectFolder(location.folder);
+  const p = getProject(id);
+  if (!p) throw new ProjectFileError("The project could not be found.", 404);
+  return p;
+}
+
+export function deleteProject(id: string, managed: boolean): void {
+  const p = projects.get(id);
+  if (p?.session.busy) throw new ProjectFileError("Wait for the agent before deleting this project.", 409);
+  removeProjectEntry(id, managed);
+  if (p) p.deleted = true;
+  projects.delete(id);
+  forgetProjectPreview(id);
+}
+
+export function listProjects() {
+  return projectIds().flatMap((id) => {
+    const location = loadProjectLocation(id);
+    const folder = location?.folder ?? deckFolder({ id });
+    const summary = readDeckSummary(folder);
+    if (!summary && !location) return [];
+    const missing = !summary;
+    return [{
+      id, folder, managed: !location, missing,
+      title: summary?.title ?? location?.title ?? "Untitled deck",
+      slides: summary?.slides ?? location?.slides ?? 0,
+      openedAt: location?.openedAt ?? 0,
+      ...projectPreview(id, missing),
+    }];
+  }).sort((a, b) => b.openedAt - a.openedAt || a.title.localeCompare(b.title));
+}
+
+export function projectPayload(p: ProjectState, includeChat = true) {
   return {
     id: p.id,
-    title: p.manifest.title,
+    title: p.manifest.title ?? "Untitled deck",
+    folder: p.folder ?? projectDir(p.id),
+    managed: !p.folder,
+    saveError: p.saveError ?? null,
     manifest: p.manifest,
     slideDocs: slideDocsOf(p),
     assets: [...p.assets.keys()],
@@ -186,6 +376,7 @@ export function projectPayload(p: ProjectState) {
     canUndo: p.undoStack.length > 0,
     canRedo: p.redoStack.length > 0,
     model: p.model,
+    ...(includeChat && { chat: chatView(p) }),
   };
 }
 
@@ -208,6 +399,19 @@ export function resolveSlide(p: ProjectState, ref: number | string): { index: nu
   return index >= 0 ? { index, slide: slides[index]! } : null;
 }
 
+function persistEdit(p: ProjectState, candidate: Deck): Diagnostic | undefined {
+  try {
+    if (p.saveError) throw new ProjectFileError(p.saveError, 409);
+    const before = p.diskRevision;
+    writeDeckFile(p, candidate);
+    if (p.diskRevision !== before) invalidateProjectPreview(p.id);
+  } catch (error) {
+    p.unsavedDeck ??= candidate;
+    p.saveError ??= error instanceof ProjectFileError ? error.message : "Could not save deck.json. Check the project folder and permissions.";
+    return { level: "error", code: "PROJECT_SAVE_FAILED", target: "deck.json", message: p.saveError, fixes: [] };
+  }
+}
+
 function commit(
   p: ProjectState,
   candidate: Deck,
@@ -217,12 +421,13 @@ function commit(
     assetExists: (src) => src.startsWith("data:") || p.assets.has(src),
   });
   if (diags.some((d) => d.level === "error")) return { ok: false, diags };
+  const saveError = persistEdit(p, candidate);
+  if (saveError) return { ok: false, diags: [saveError] };
   p.undoStack.push(structuredClone(p.manifest));
   if (p.undoStack.length > 50) p.undoStack.shift();
   p.redoStack = [];
   p.manifest = candidate;
   p.patchLog.push({ seq: p.patchLog.length + 1, at: new Date().toISOString(), kind: "patch", ...meta });
-  saveProject(p);
   return { ok: true, diags };
 }
 
@@ -445,27 +650,31 @@ const historyEmpty = (what: string): Diagnostic => ({
 
 /** Snapshot-based undo: every commit pushes the previous manifest. */
 export function tryUndo(p: ProjectState): { ok: boolean; diags: Diagnostic[] } {
-  const prev = p.undoStack.pop();
+  const prev = p.undoStack.at(-1);
   if (!prev) return { ok: false, diags: [historyEmpty("undo")] };
+  const saveError = persistEdit(p, prev);
+  if (saveError) return { ok: false, diags: [saveError] };
+  p.undoStack.pop();
   p.redoStack.push(structuredClone(p.manifest));
   p.manifest = prev;
   p.patchLog.push({
     seq: p.patchLog.length + 1, actor: "user", scope: "deck", kind: "undo", ops: [],
     at: new Date().toISOString(),
   });
-  saveProject(p);
   return { ok: true, diags: [] };
 }
 
 export function tryRedo(p: ProjectState): { ok: boolean; diags: Diagnostic[] } {
-  const next = p.redoStack.pop();
+  const next = p.redoStack.at(-1);
   if (!next) return { ok: false, diags: [historyEmpty("redo")] };
+  const saveError = persistEdit(p, next);
+  if (saveError) return { ok: false, diags: [saveError] };
+  p.redoStack.pop();
   p.undoStack.push(structuredClone(p.manifest));
   p.manifest = next;
   p.patchLog.push({
     seq: p.patchLog.length + 1, actor: "user", scope: "deck", kind: "redo", ops: [],
     at: new Date().toISOString(),
   });
-  saveProject(p);
   return { ok: true, diags: [] };
 }

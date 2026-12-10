@@ -13,6 +13,7 @@ import {
   type FlowchartElement,
   type SequenceDiagramElement,
   type ShapeElement,
+  type TimelineElement,
   type Slide,
 } from "@carpenter/dialect";
 import { renderSlide } from "@carpenter/renderer";
@@ -265,4 +266,28 @@ test("a grid with a styled container shares boxes across HTML and native PowerPo
   assert.match(xml, /<a:off x="1047750" y="857250"\/><a:ext cx="1809750" cy="1714500"\/>.*?<a:schemeClr val="accent1"/);
   assert.match(xml, /<a:off x="1123950" y="933450"\/><a:ext cx="1657350" cy="1562100"\/>.*?<a:t>Inside<\/a:t>/);
   assert.match(xml, /<p:pic>.*?<a:off x="3048000" y="857250"\/><a:ext cx="1809750" cy="1714500"\/>/);
+});
+
+test("timeline preview and native PowerPoint put milestones at the same elapsed-date positions", () => {
+  const timeline: TimelineElement = {
+    id: "timeline", type: "timeline", box: { x: 100, y: 120, w: 624, h: 400 },
+    milestones: [
+      { date: "2026-04-11", label: "Launch" },
+      { date: "2026-04-03", label: "Review <2>" },
+      { date: "2026-04-01", label: "Kickoff" },
+    ],
+  };
+  const slide: Slide = { id: "s1", elements: [timeline] };
+  const html = renderSlide(slide, 0);
+  assert.match(html, /role="group" aria-label="Timeline"/);
+  assert.match(html, /left:128px;top:196px;width:8px;height:8px/);
+  assert.match(html, /Review &lt;2&gt;/);
+  const bytes = writeDeck({ manifest: { version: 1, slides: [slide] }, slideDocs: [{ doc: slide }] }, new Map());
+  const xml = strFromU8(unzipSync(bytes)["ppt/slides/slide1.xml"]!);
+  assert.match(xml, /<p:cxnSp>/);
+  assert.match(xml, /<a:off x="2171700" y="3009900"\/><a:ext cx="76200" cy="76200"\/>.*?<a:prstGeom prst="ellipse"/);
+  assert.match(xml, /<a:t>Review &lt;2&gt;<\/a:t>/);
+  const imported = importPptx(bytes, "timeline.pptx").manifest.slides[0] as Slide;
+  assert.equal(imported.elements.filter((el) => el.type === "shape" && el.shape === "ellipse").length, 3);
+  assert.equal(imported.elements.filter((el) => el.type === "text").length, 3);
 });

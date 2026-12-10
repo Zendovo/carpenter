@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { addChart, addImage, addSlide } from "../actions.js";
+import { DRAW_TO_PROMPT_ENABLED } from "../features.js";
+import { useStore } from "../state/store.js";
 import { focusAgent } from "../ui.js";
 import ChartDialog from "./ChartDialog.js";
 import ShapeMenu from "./ShapeMenu.js";
@@ -10,6 +12,7 @@ const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml,.svg";
 
 export default function Toolbar() {
   const imageInput = useRef<HTMLInputElement>(null);
+  const markupMode = useStore((s) => DRAW_TO_PROMPT_ENABLED && s.markupMode);
   const [busy, setBusy] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   const [shapeOpen, setShapeOpen] = useState(false);
@@ -27,9 +30,20 @@ export default function Toolbar() {
   return (
     <div className="stagetoolbar">
       <div className="toolrow">
-        <span className="toolbtn active" title="Select tool" aria-label="Select tool">
+        <span className={`toolbtn ${markupMode ? "" : "active"}`} title="Select tool" aria-label="Select tool">
           <span className="material-symbols-outlined">near_me</span>
         </span>
+        {DRAW_TO_PROMPT_ENABLED ? (
+          <button
+            className={`toolbtn ${markupMode ? "active" : ""}`}
+            title="Draw on the slide to prompt the agent (D)"
+            aria-pressed={markupMode}
+            onClick={() => useStore.getState().setMarkupMode(!markupMode)}
+          >
+            <span className="material-symbols-outlined">draw</span>
+            <span className="tooltext">Markup</span>
+          </button>
+        ) : null}
         <button
           className="toolbtn"
           title="Insert image"

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { CODEX_MODEL } from "@carpenter/dialect";
 import { chatRoutes } from "../src/routes/chat.js";
 import { projectRoutes } from "../src/routes/projects.js";
-import { loadProject } from "../src/state/persist.js";
+import { readProject, readProjectSession } from "../src/state/persist.js";
 import { createProject } from "../src/state/store.js";
 
 test("Codex chat streams deck edits, enforces tool approval settings and resumes its thread", async (t) => {
@@ -28,7 +28,7 @@ test("Codex chat streams deck edits, enforces tool approval settings and resumes
   writeFileSync(executable, `#!/usr/bin/env node
 const assert = require("node:assert/strict");
 const lines = require("node:readline").createInterface({ input: process.stdin });
-const threadId = "test-codex-thread";
+let threadId = "test-codex-thread-" + process.pid;
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n");
 const tool = (id, name, args) => send({ id, method: "item/tool/call", params: { threadId, tool: name, arguments: args } });
 const done = (text) => {
@@ -51,7 +51,8 @@ lines.on("line", (line) => {
     reply({ thread: { id: threadId } });
   }
   if (method === "thread/resume") {
-    assert.equal(params.threadId, threadId);
+    assert.match(params.threadId, /^test-codex-thread-/);
+    threadId = params.threadId;
     assert.equal(params.model, "alternate-test-model");
     resumed = true;
     reply({ thread: { id: threadId } });
@@ -63,6 +64,9 @@ lines.on("line", (line) => {
     if (resumed) {
       assert.equal(params.input.length, 1);
       done("Same thread.");
+    } else if (params.input.at(-1).text.includes("Second chat.")) {
+      assert.equal(params.input.length, 1);
+      setTimeout(() => done("An independent answer."), 150);
     } else tool("add", "add_slide", { layout: "title", title: "Via Codex" });
   }
   if (id === "add" && result) {
@@ -101,7 +105,24 @@ lines.on("line", (line) => {
   assert.match(first, /Added one slide/);
   assert.equal(p.manifest.slides.length, 2);
   assert.match(JSON.stringify(p.manifest.slides[1]), /Via Codex/);
-  assert.equal(loadProject(p.id)?.codexThread?.id, "test-codex-thread");
+  const firstThread = readProject(p.id).codexThread?.id;
+  assert.match(firstThread ?? "", /^test-codex-thread-/);
+
+  const second = await (await chatRoutes.request(`/projects/${p.id}/chats`, { method: "POST" })).json();
+  const secondTurn = await chatRoutes.request(`/projects/${p.id}/chats/${second.id}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "Second chat." }),
+  });
+  const selected = await chatRoutes.request(`/projects/${p.id}/chats/default/select`, { method: "POST" });
+  assert.equal((await selected.json()).busy, true);
+  const blocked = await chatRoutes.request(`/projects/${p.id}/chats/default/messages`, { method: "POST" });
+  assert.equal(blocked.status, 429);
+  assert.match(await secondTurn.text(), /An independent answer/);
+  const secondThread = readProjectSession(p.id, second.id).codexThread?.id;
+  assert.match(secondThread ?? "", /^test-codex-thread-/);
+  assert.notEqual(secondThread, firstThread);
+  assert.equal(readProject(p.id).codexThread?.id, firstThread);
   const changed = await projectRoutes.request(`/projects/${p.id}/model`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

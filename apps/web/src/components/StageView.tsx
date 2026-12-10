@@ -1,13 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent, PointerEvent as ReactPointerEvent } from "react";
-import type { Box, Paragraph, Point, ShapeKind, SlotStyle } from "@carpenter/dialect";
-import { connectorGeometry, deckTheme, findSlot, isConnectorShape, slideLayout } from "@carpenter/dialect";
+import type { CSSProperties, DragEvent, PointerEvent as ReactPointerEvent } from "react";
+import type {
+  Box,
+  DrawMark,
+  MarkIntent,
+  MarkPoint,
+  MarkTool,
+  Paragraph,
+  Point,
+  ShapeKind,
+  SlotStyle,
+} from "@carpenter/dialect";
+import {
+  bboxOfPoints,
+  clampBox,
+  connectorGeometry,
+  deckTheme,
+  findSlot,
+  isConnectorShape,
+  simplifyPath,
+  slideLayout,
+} from "@carpenter/dialect";
 import { fontFamilyCss } from "@carpenter/fonts";
-import { renderSlide } from "@carpenter/renderer";
+import { renderMarkupSvg, renderSlide, MARK_COLORS } from "@carpenter/renderer";
 import { assetUrl } from "../api.js";
 import { addImage, addShape, moveBox, replaceParagraphs } from "../actions.js";
+import { DRAW_TO_PROMPT_ENABLED } from "../features.js";
 import { useStore } from "../state/store.js";
 import { addToChat } from "../ui.js";
+import MarkEditor from "./MarkEditor.js";
 import AnnotationEditor from "./AnnotationEditor.js";
 
 interface DragState {
@@ -42,6 +63,26 @@ interface DrawState {
   pointerId?: number;
 }
 
+interface MarkState {
+  id: string;
+  n: number;
+  tool: MarkTool;
+  intent: MarkIntent;
+  slide: number;
+  slideId: string;
+  start: MarkPoint;
+  points: MarkPoint[];
+  pointerId: number;
+}
+
+const MARK_TOOL_OPTIONS: { tool: MarkTool; icon: string; label: string }[] = [
+  { tool: "pen", icon: "draw", label: "Freehand" },
+  { tool: "arrow", icon: "arrow_outward", label: "Arrow" },
+  { tool: "rect", icon: "crop_square", label: "Box" },
+  { tool: "ellipse", icon: "circle", label: "Circle" },
+  { tool: "pin", icon: "push_pin", label: "Pin" },
+];
+
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
 function applyBox(el: HTMLElement, box: Box): void {
@@ -59,16 +100,23 @@ export default function StageView() {
   const annotations = useStore((s) => s.annotations);
   const manifest = useStore((s) => s.manifest);
   const drawTool = useStore((s) => s.drawTool);
+  const marks = useStore((s) => s.marks);
+  const markupMode = useStore((s) => DRAW_TO_PROMPT_ENABLED && s.markupMode);
+  const markIntent = useStore((s) => s.markIntent);
+  const markTool = useStore((s) => s.markTool);
+  const editingMarkId = useStore((s) => DRAW_TO_PROMPT_ENABLED ? s.editingMarkId : null);
   const hostRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const drawRef = useRef<DrawState | null>(null);
+  const markRef = useRef<MarkState | null>(null);
   const editDoneRef = useRef(false);
   const pressedIdRef = useRef<string | null>(null);
   const [scale, setScale] = useState(0.5);
   const [fileOver, setFileOver] = useState(false);
   const [editing, setEditing] = useState<EditState | null>(null);
   const [preview, setPreview] = useState<{ kind: ShapeKind; points: Point[] } | null>(null);
+  const [liveMark, setLiveMark] = useState<DrawMark | null>(null);
   const [annotatingId, setAnnotatingId] = useState<string | null>(null);
 
   const selected = selectedId ? doc?.elements.find((e) => e.id === selectedId) : undefined;
@@ -76,6 +124,31 @@ export default function StageView() {
     ? annotations.find((a) => a.slide === active + 1 && a.elementId === selected.id)
     : undefined;
   const annotated = !!annotation;
+
+  const activeMarks = useMemo(
+    () =>
+      DRAW_TO_PROMPT_ENABLED && doc
+        ? marks.filter((m) => (m.slideId ? m.slideId === doc.id : m.slide === active + 1))
+        : [],
+    [marks, doc, active],
+  );
+  const editingMark = editingMarkId
+    ? activeMarks.find((m) => m.id === editingMarkId)
+    : undefined;
+  const lastActiveMark = activeMarks.length > 0
+    ? activeMarks.reduce((last, m) => (m.n > last.n ? m : last), activeMarks[0]!)
+    : undefined;
+  const nextMarkNumber = useMemo(
+    () => marks.reduce((max, m) => Math.max(max, m.n), 0) + 1,
+    [marks],
+  );
+  const markupSvg = useMemo(() => {
+    if (!DRAW_TO_PROMPT_ENABLED) return "";
+    const shown = liveMark
+      ? [...activeMarks.filter((m) => m.id !== liveMark.id), liveMark]
+      : activeMarks;
+    return renderMarkupSvg(shown);
+  }, [activeMarks, liveMark]);
 
   const html = useMemo(
     () =>
@@ -131,6 +204,7 @@ export default function StageView() {
 
   function beginDrag(e: ReactPointerEvent<HTMLDivElement>): void {
     if (e.button !== 0) return;
+    if (useStore.getState().editingMarkId) useStore.getState().editMark(null);
     const target = e.target as HTMLElement;
     const el = target.closest(".el") as HTMLElement | null;
 
@@ -173,8 +247,204 @@ export default function StageView() {
     };
   }
 
+  function boxBetween(a: MarkPoint, b: MarkPoint): Box {
+    return clampBox({
+      x: Math.min(a.x, b.x),
+      y: Math.min(a.y, b.y),
+      w: Math.max(1, Math.abs(b.x - a.x)),
+      h: Math.max(1, Math.abs(b.y - a.y)),
+    });
+  }
+
+  function makeLiveMark(st: MarkState, current: MarkPoint): DrawMark {
+    let box: Box;
+    let points: MarkPoint[] | undefined;
+    let from: MarkPoint | undefined;
+    let to: MarkPoint | undefined;
+
+    if (st.tool === "pen") {
+      points = [...st.points];
+      box = bboxOfPoints(points);
+    } else if (st.tool === "arrow") {
+      from = st.start;
+      to = current;
+      points = [from, to];
+      box = bboxOfPoints(points);
+    } else if (st.tool === "pin") {
+      box = { x: st.start.x, y: st.start.y, w: 1, h: 1 };
+    } else {
+      box = boxBetween(st.start, current);
+    }
+
+    return {
+      id: st.id,
+      n: st.n,
+      slide: st.slide,
+      slideId: st.slideId,
+      intent: st.intent,
+      tool: st.tool,
+      box,
+      ...(points ? { points } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    };
+  }
+
+  function finishMark(st: MarkState): DrawMark | null {
+    const base = {
+      id: st.id,
+      n: st.n,
+      slide: st.slide,
+      slideId: st.slideId,
+      intent: st.intent,
+      tool: st.tool,
+    };
+
+    if (st.tool === "pen") {
+      const points = simplifyPath(st.points, 1.5, 200);
+      if (points.length < 2) return null;
+      let length = 0;
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1]!;
+        const b = points[i]!;
+        length += Math.hypot(b.x - a.x, b.y - a.y);
+      }
+      if (length < 4) return null;
+      return { ...base, box: bboxOfPoints(points), points };
+    }
+
+    if (st.tool === "arrow") {
+      const to = st.points[st.points.length - 1] ?? st.start;
+      if (Math.hypot(to.x - st.start.x, to.y - st.start.y) < 6) return null;
+      const points = [st.start, to];
+      return { ...base, box: bboxOfPoints(points), points, from: st.start, to };
+    }
+
+    if (st.tool === "pin") {
+      return {
+        ...base,
+        box: { x: st.start.x, y: st.start.y, w: 1, h: 1 },
+        from: st.start,
+        to: st.start,
+      };
+    }
+
+    const to = st.points[st.points.length - 1] ?? st.start;
+    const box = boxBetween(st.start, to);
+    if (Math.max(box.w, box.h) < 6) return null;
+    return { ...base, box };
+  }
+
+  function beginMark(e: ReactPointerEvent<HTMLDivElement>): void {
+    if (!markupMode || e.button !== 0 || !doc) return;
+    if (marks.length >= 64) {
+      useStore.getState().addChat({
+        kind: "system",
+        text: "Markup limit reached (64 marks). Clear or remove some marks to keep drawing.",
+      });
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    useStore.getState().editMark(null);
+    const p = stagePoint(e);
+    const n = nextMarkNumber;
+    const st: MarkState = {
+      id: `mark-${n}-${Date.now().toString(36)}`,
+      n,
+      tool: markTool,
+      intent: markIntent,
+      slide: active + 1,
+      slideId: doc.id,
+      start: p,
+      points: [p],
+      pointerId: e.pointerId,
+    };
+    markRef.current = st;
+    setLiveMark(makeLiveMark(st, p));
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function moveMark(e: ReactPointerEvent<HTMLDivElement>): void {
+    const st = markRef.current;
+    if (!st) return;
+    const p = stagePoint(e);
+    if (st.tool === "pin") return;
+    if (st.tool === "pen") {
+      const last = st.points[st.points.length - 1]!;
+      if (Math.hypot(p.x - last.x, p.y - last.y) < 2) return;
+      st.points.push(p);
+    } else {
+      st.points = [st.start, p];
+    }
+    setLiveMark(makeLiveMark(st, p));
+  }
+
+  function endMark(e: ReactPointerEvent<HTMLDivElement>): void {
+    const st = markRef.current;
+    if (!st) return;
+    markRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(st.pointerId);
+    } catch {
+      /* capture already released */
+    }
+    setLiveMark(null);
+    const final = finishMark(st);
+    if (final) useStore.getState().addMark(final);
+  }
+
+  function cancelMark(): void {
+    markRef.current = null;
+    setLiveMark(null);
+  }
+
+  useEffect(() => {
+    if (!markupMode) {
+      markRef.current = null;
+      setLiveMark(null);
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      // The mark editor owns Escape/Enter while it is open.
+      if (useStore.getState().editingMarkId) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (markRef.current) cancelMark();
+        else useStore.getState().setMarkupMode(false);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (markRef.current) cancelMark();
+        else useStore.getState().undoMark();
+        return;
+      }
+      if (e.key === "Enter" && !markRef.current) {
+        if (target?.closest("button")) return;
+        const st = useStore.getState();
+        const current = st.slideDocs[st.activeSlide]?.doc;
+        if (!current) return;
+        const last = st.marks
+          .filter((m) => m.slideId === current.id)
+          .reduce<DrawMark | null>((found, m) => (!found || m.n > found.n ? m : found), null);
+        if (last) {
+          e.preventDefault();
+          st.editMark(last.id);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [markupMode]);
+
   function beginDraw(e: ReactPointerEvent<HTMLDivElement>): void {
     if (!drawTool || e.button !== 0) return;
+    if (useStore.getState().editingMarkId) useStore.getState().editMark(null);
     e.preventDefault();
     e.stopPropagation();
     const p = stagePoint(e);
@@ -425,7 +695,7 @@ export default function StageView() {
 
   return (
     <div
-      className={`stagewrap ${fileOver ? "dragging" : ""} ${drawTool ? "drawing" : ""}`}
+      className={`stagewrap ${fileOver ? "dragging" : ""} ${drawTool ? "drawing" : ""} ${markupMode ? "markup" : ""}`}
       ref={wrapRef}
       onDragOver={(e) => {
         e.preventDefault();
@@ -456,6 +726,16 @@ export default function StageView() {
             onPointerCancel={drawTool ? cancelDraw : (e) => endDrag(e, false)}
             onDoubleClick={drawTool === "polyline" ? finishPolyline : openEditor}
           />
+          {DRAW_TO_PROMPT_ENABLED ? (
+            <div
+              className={`marklayer ${markupMode ? "active" : ""}`}
+              onPointerDown={markupMode ? beginMark : undefined}
+              onPointerMove={markupMode ? moveMark : undefined}
+              onPointerUp={markupMode ? endMark : undefined}
+              onPointerCancel={markupMode ? cancelMark : undefined}
+              dangerouslySetInnerHTML={{ __html: markupSvg }}
+            />
+          ) : null}
           {preview && preview.points.length > 1 ? (
             <svg
               className="drawpreview"
@@ -509,14 +789,16 @@ export default function StageView() {
           <div
             className="seltag"
             style={{
-              left: selected.box.x * scale,
-              top:
-                (selected.box.y > 34 ? selected.box.y - 28 : selected.box.y + selected.box.h + 6) *
-                scale,
+              left: Math.min(selected.box.x * scale, Math.max(0, 1280 * scale - 220)),
+              top: Math.min(
+                (selected.box.y > 34 ? selected.box.y - 28 : selected.box.y + selected.box.h + 6) * scale,
+                Math.max(0, 720 * scale - 28),
+              ),
             }}
           >
             <span className="seltagid">
-              <span className="material-symbols-outlined">alternate_email</span>#{selected.id}
+              <span className="material-symbols-outlined" aria-hidden="true">alternate_email</span>
+              <span className="seltagname" title={selected.id}>{selected.id}</span>
             </span>
             <button
               type="button"
@@ -529,15 +811,16 @@ export default function StageView() {
             </button>
             <button
               type="button"
-              className={`seltagbtn ${annotated ? "active" : ""}`}
+              className={`seltagbtn annotate ${annotated ? "active" : ""}`}
               title={annotated ? "Edit annotation" : `Annotate @${selected.id}`}
               aria-label={annotated ? "Edit annotation" : "Annotate"}
               aria-pressed={annotated}
               onClick={openAnnotation}
             >
-              <span className="material-symbols-outlined">
+              <span className="material-symbols-outlined" aria-hidden="true">
                 {annotated ? "check" : "sticky_note_2"}
               </span>
+              {annotated ? "Edit note" : "Annotate"}
             </button>
           </div>
         ) : null}
@@ -555,7 +838,87 @@ export default function StageView() {
             onClose={() => setAnnotatingId(null)}
           />
         ) : null}
+        {editingMark ? (
+          <MarkEditor
+            key={editingMark.id}
+            mark={editingMark}
+            page={active + 1}
+            scale={scale}
+            frameW={1280 * scale}
+            frameH={720 * scale}
+            onClose={() => useStore.getState().editMark(null)}
+          />
+        ) : null}
       </div>
+      {markupMode ? (
+        <div className="markupbar">
+          <div className="mkbarrow">
+            {MARK_TOOL_OPTIONS.map((opt) => (
+              <button
+                key={opt.tool}
+                className={`mktool ${markTool === opt.tool ? "active" : ""}`}
+                title={opt.label}
+                aria-label={opt.label}
+                aria-pressed={markTool === opt.tool}
+                onClick={() => useStore.getState().setMarkTool(opt.tool)}
+              >
+                <span className="material-symbols-outlined">{opt.icon}</span>
+              </button>
+            ))}
+          </div>
+          <span className="mkdivider" />
+          <div className="mkbarrow">
+            {(["change", "destructive"] as MarkIntent[]).map((intent) => (
+              <button
+                key={intent}
+                className={`mkintent ${markIntent === intent ? "active" : ""}`}
+                style={{ "--mk-color": MARK_COLORS[intent] } as CSSProperties}
+                title={intent === "destructive" ? "Remove / replace" : "Change"}
+                aria-pressed={markIntent === intent}
+                onClick={() => useStore.getState().setMarkIntent(intent)}
+              >
+                <span className="mkswatch" style={{ background: MARK_COLORS[intent] }} />
+                {intent === "destructive" ? "Remove" : "Change"}
+              </button>
+            ))}
+          </div>
+          <span className="mkdivider" />
+          <button
+            className="mkbtn"
+            disabled={!lastActiveMark}
+            title="Add a note or pick an action for the last mark"
+            onClick={() => lastActiveMark && useStore.getState().editMark(lastActiveMark.id)}
+          >
+            <span className="material-symbols-outlined">edit_note</span>
+            Note
+          </button>
+          <button
+            className="mkbtn"
+            disabled={activeMarks.length === 0}
+            title="Undo the last mark"
+            onClick={() => useStore.getState().undoMark()}
+          >
+            <span className="material-symbols-outlined">undo</span>
+            Undo
+          </button>
+          <button
+            className="mkbtn"
+            disabled={marks.length === 0}
+            title="Clear all marks"
+            onClick={() => useStore.getState().clearMarks()}
+          >
+            <span className="material-symbols-outlined">delete_sweep</span>
+            Clear
+          </button>
+          <button className="mkbtn done" onClick={() => useStore.getState().setMarkupMode(false)}>
+            Done
+          </button>
+          <span className="mkcount">
+            {activeMarks.length} here · {marks.length} total
+          </span>
+          <span className="mkhint">Red = remove / replace · Cyan = change · Enter to label · Esc to exit</span>
+        </div>
+      ) : null}
       {drawTool ? (
         <div className="drawhint">
           <span className="material-symbols-outlined">

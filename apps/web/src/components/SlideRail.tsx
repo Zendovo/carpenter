@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Slide } from "@carpenter/dialect";
 import { deckLayouts } from "@carpenter/dialect";
 import { renderSlide } from "@carpenter/renderer";
 import { assetUrl } from "../api.js";
-import { addSlide, newDeck, removeSlide, renameSlide, reorderSlides } from "../actions.js";
+import { addSlide, removeSlide, renameSlide, reorderSlides } from "../actions.js";
 import { useStore } from "../state/store.js";
 
-const THUMB_W = 200;
+const THUMB_W = 112;
 const SCALE = THUMB_W / 1280;
 
 function slideTitle(doc: Slide): string {
@@ -34,8 +34,8 @@ function Thumb({ idx, doc }: { idx: number; doc: Slide }) {
     }
   }, [doc, idx, projectId, manifest]);
   return (
-    <div className="thumb">
-      {/* Natural 1280×720 layout scaled by transform: measurement stays valid. */}
+    <div className="thumb" aria-hidden="true">
+      {/* Keep the renderer's 1280×720 layout for measuring slide elements. */}
       <div
         ref={ref}
         style={{ transform: `scale(${SCALE})`, transformOrigin: "top left", width: 1280, height: 720 }}
@@ -44,181 +44,206 @@ function Thumb({ idx, doc }: { idx: number; doc: Slide }) {
   );
 }
 
-export default function SlideRail() {
+export default function SlideRail({ projectBusy }: { projectBusy: boolean }) {
   const slideDocs = useStore((s) => s.slideDocs);
   const active = useStore((s) => s.activeSlide);
   const manifest = useStore((s) => s.manifest);
   const layouts = deckLayouts(manifest ?? undefined);
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
   const [layoutOpen, setLayoutOpen] = useState(false);
-  const [renaming, setRenaming] = useState<{ idx: number; value: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const cancelRenameRef = useRef(false);
 
-  function startRename(idx: number): void {
-    const doc = slideDocs[idx]?.doc;
-    if (!doc) return;
+  useEffect(() => {
+    const strip = stripRef.current;
+    const current = strip?.querySelector(".thumbwrap.active");
+    if (!strip || !current) return;
+    const viewport = strip.getBoundingClientRect();
+    const thumb = current.getBoundingClientRect();
+    if (thumb.left < viewport.left) strip.scrollLeft += thumb.left - viewport.left - 8;
+    else if (thumb.right > viewport.right) strip.scrollLeft += thumb.right - viewport.right + 8;
+  }, [active, slideDocs.length]);
+
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    function scrollWithMouse(event: WheelEvent): void {
+      if (!strip || event.ctrlKey || event.shiftKey) return;
+      if (Math.abs(event.deltaX) >= Math.abs(event.deltaY) || strip.scrollWidth <= strip.clientWidth) return;
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? strip.clientWidth : 1;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY * unit;
+    }
+    strip.addEventListener("wheel", scrollWithMouse, { passive: false });
+    return () => strip.removeEventListener("wheel", scrollWithMouse);
+  }, []);
+
+  function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
+    const last = slideDocs.length - 1;
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": next = Math.max(0, index - 1); break;
+      case "ArrowRight": next = Math.min(last, index + 1); break;
+      case "Home": next = 0; break;
+      case "End": next = last; break;
+      default: return;
+    }
+    event.preventDefault();
+    useStore.getState().setActive(next);
+    stripRef.current?.querySelectorAll<HTMLButtonElement>(".thumbselect")[next]?.focus({ preventScroll: true });
+  }
+
+  function startRename(doc: Slide): void {
     cancelRenameRef.current = false;
-    setRenaming({ idx, value: slideTitle(doc) });
+    setRenaming({ id: doc.id, value: slideTitle(doc) });
   }
 
   function commitRename(): void {
-    const r = renaming;
+    if (renaming && !cancelRenameRef.current && !projectBusy) void renameSlide(renaming.id, renaming.value);
     setRenaming(null);
-    if (!r) return;
-    const doc = slideDocs[r.idx]?.doc;
-    if (doc) void renameSlide(doc.id, r.value);
   }
 
   function drop(target: number): void {
-    if (dragIdx === null || dragIdx === target) return;
     const ids = slideDocs.map((sd) => sd.doc.id);
-    const [moved] = ids.splice(dragIdx, 1);
-    if (!moved) return;
-    ids.splice(target, 0, moved);
+    const from = ids.findIndex((id) => id === dragId);
+    setDragId(null);
+    if (projectBusy || !dragId || from < 0 || from === target) return;
+    ids.splice(from, 1);
+    ids.splice(target, 0, dragId);
     void reorderSlides(ids);
-    setDragIdx(null);
   }
 
   return (
-    <aside className="railpane">
-      <div className="railhead">
-        <div className="railtitle">
-          Slides
-          <span className="count">{String(slideDocs.length).padStart(2, "0")}</span>
-        </div>
-        <button className="iconbtn" title="New slide from layout" onClick={() => setLayoutOpen((o) => !o)}>
-          <span className="material-symbols-outlined">add</span>
-        </button>
-        {layoutOpen ? (
-          <>
-            <div className="menu-scrim" onClick={() => setLayoutOpen(false)} />
-            <div className="layoutmenu">
-              <div className="menuhead">New slide from layout</div>
-              {layouts.map((layout) => (
-                <button
-                  key={layout.id}
-                  onClick={() => {
-                    setLayoutOpen(false);
-                    void addSlide(layout.id);
-                  }}
-                >
-                  <span>{layout.name ?? layout.id}</span>
-                  <span className="slotcount">
-                    {layout.slots.length} {layout.slots.length === 1 ? "slot" : "slots"}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </>
-        ) : null}
-      </div>
-
-      <div className="rail">
-        {slideDocs.map((sd, i) => (
+    <nav className="railpane" aria-label="Slides">
+      <div className="rail" ref={stripRef}>
+        {slideDocs.map(({ doc }, i) => (
           <div
-            key={`${sd.doc.id}-${i}`}
-            className={`thumbwrap ${dragIdx === i ? "dragging" : ""} ${active === i ? "active" : ""}`}
-            draggable
-            onDragStart={(e) => {
-              setDragIdx(i);
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", String(i));
+            key={doc.id}
+            className={`thumbwrap ${dragId === doc.id ? "dragging" : ""} ${active === i ? "active" : ""}`}
+            draggable={!projectBusy && !renaming}
+            onDragStart={(event) => {
+              setDragId(doc.id);
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", doc.id);
             }}
-            onDragEnd={() => setDragIdx(null)}
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
+            onDragEnd={() => setDragId(null)}
+            onDragOver={(event) => {
+              if (!dragId || projectBusy) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
             }}
-            onDrop={(e) => {
-              e.preventDefault();
+            onDrop={(event) => {
+              if (!dragId || projectBusy) return;
+              event.preventDefault();
               drop(i);
             }}
-            onClick={() => useStore.getState().setActive(i)}
           >
             <div className="thumblabel">
-              <span className="tindex">{String(i + 1).padStart(2, "0")}</span>
-              {renaming?.idx === i ? (
+              <span className="tindex">{i + 1}</span>
+              {renaming?.id === doc.id ? (
                 <input
                   className="renameinput"
+                  aria-label="Slide name"
                   autoFocus
                   value={renaming.value}
-                  onFocus={(e) => e.currentTarget.select()}
-                  onChange={(e) => setRenaming({ idx: i, value: e.target.value })}
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      e.currentTarget.blur();
-                    } else if (e.key === "Escape") {
-                      e.preventDefault();
-                      cancelRenameRef.current = true;
-                      e.currentTarget.blur();
-                    }
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => setRenaming({ id: doc.id, value: event.target.value })}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== "Escape") return;
+                    event.preventDefault();
+                    cancelRenameRef.current = event.key === "Escape";
+                    event.currentTarget.blur();
                   }}
-                  onBlur={() => {
-                    if (cancelRenameRef.current) {
-                      cancelRenameRef.current = false;
-                      setRenaming(null);
-                      return;
-                    }
-                    commitRename();
-                  }}
+                  onBlur={commitRename}
                 />
               ) : (
                 <span
                   className="tname"
-                  title="Double-click to rename"
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    startRename(i);
-                  }}
+                  title={slideTitle(doc)}
+                  onDoubleClick={() => { if (!projectBusy) startRename(doc); }}
                 >
-                  {slideTitle(sd.doc)}
+                  {slideTitle(doc)}
                 </span>
               )}
-              {sd.doc.notes?.trim() ? (
+              {doc.notes?.trim() ? (
                 <span className="thumbnote" title="Has speaker notes">
-                  <span className="material-symbols-outlined">sticky_note_2</span>
+                  <span className="material-symbols-outlined" aria-hidden="true">sticky_note_2</span>
                 </span>
               ) : null}
             </div>
-            <Thumb idx={i} doc={sd.doc} />
+            <Thumb idx={i} doc={doc} />
             <button
+              type="button"
+              className="thumbselect"
+              aria-label={`Slide ${i + 1} · ${slideTitle(doc)}`}
+              aria-current={active === i ? "true" : undefined}
+              tabIndex={active === i ? 0 : -1}
+              onClick={() => useStore.getState().setActive(i)}
+              onKeyDown={(event) => navigate(event, i)}
+            />
+            <button
+              type="button"
               className="thumbrename"
+              aria-label="Rename slide"
               title="Rename slide"
-              onClick={(e) => {
-                e.stopPropagation();
-                startRename(i);
-              }}
+              disabled={projectBusy}
+              tabIndex={active === i ? 0 : -1}
+              onClick={() => startRename(doc)}
             >
-              <span className="material-symbols-outlined">edit</span>
+              <span className="material-symbols-outlined" aria-hidden="true">edit</span>
             </button>
             {slideDocs.length > 1 ? (
               <button
+                type="button"
                 className="thumbdel"
+                aria-label="Delete slide"
                 title="Delete slide"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void removeSlide(i);
-                }}
+                disabled={projectBusy}
+                tabIndex={active === i ? 0 : -1}
+                onClick={() => void removeSlide(i)}
               >
-                <span className="material-symbols-outlined">close</span>
+                <span className="material-symbols-outlined" aria-hidden="true">close</span>
               </button>
             ) : null}
           </div>
         ))}
       </div>
 
-      <div className="railfoot">
-        <button className="btn wide" onClick={() => void addSlide()}>
-          <span className="material-symbols-outlined">add</span>
-          New slide
+      <div className="railactions" onKeyDown={(event) => {
+        if (event.key !== "Escape" || !layoutOpen) return;
+        event.preventDefault();
+        setLayoutOpen(false);
+        addRef.current?.focus();
+      }}>
+        <button ref={addRef} type="button" className="iconbtn" aria-label="Add slide from layout"
+          title="Add slide from layout" disabled={projectBusy} aria-expanded={layoutOpen}
+          onClick={() => setLayoutOpen((open) => !open)}>
+          <span className="material-symbols-outlined" aria-hidden="true">add</span>
         </button>
-        <button className="btn ghost wide" onClick={() => void newDeck()}>
-          <span className="material-symbols-outlined">note_add</span>
-          New deck
-        </button>
+        {layoutOpen && !projectBusy ? (
+          <>
+            <div className="menu-scrim" onClick={() => setLayoutOpen(false)} />
+            <div className="layoutmenu">
+              <div className="menuhead">Slide layout</div>
+              {layouts.map((layout) => (
+                <button
+                  type="button"
+                  key={layout.id}
+                  onClick={() => {
+                    setLayoutOpen(false);
+                    void addSlide(layout.id);
+                  }}
+                >
+                  {layout.name ?? layout.id}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
       </div>
-    </aside>
+    </nav>
   );
 }

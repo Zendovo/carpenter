@@ -2,7 +2,10 @@
 
 **Status:** proposal. The Option A LangChain model-layer adapter is implemented
 and is the only model I/O path as of 2026-11-05; the legacy adapters were removed.
-The context engine, compaction, memory, retrieval and graph remain unimplemented.
+The context engine, compaction, memory, retrieval and knowledge graph remain unimplemented.
+Update 2026-11-22: the LangGraph workflow runtime, durable run checkpoints,
+completed conversation persistence, opt-in approvals/reviewer and structured
+eval traces are implemented; see [runtime and eval details](agent-runtime-and-evals.md).
 **Date:** 2026-11-05
 **Scope:** `apps/server` agent runtime, project/session state, asset library, notes/RAG/knowledge graph, and the supporting UI in `apps/web`.
 **Audience:** product + engineering.
@@ -11,11 +14,12 @@ The context engine, compaction, memory, retrieval and graph remain unimplemented
 
 ## 0. Summary
 
-The current agent is a competent single-loop deck editor, but its context strategy is
-implicit: the whole in-memory conversation is replayed to the provider on every round.
-There is no token accounting, no compaction, no persistence of the conversation, no
-memory, no retrieval, and no graph of deck knowledge. The loop works for short sessions
-and small decks; it degrades as a deck grows and as a project accumulates history.
+The agent's context strategy still replays the accumulated conversation to the provider
+on every round. The runtime now persists completed conversations and checkpointed runs,
+records provider-reported token usage, and supports approvals and a reviewer pass.
+Context budgeting, compaction, cross-session knowledge retrieval and the deck knowledge
+graph remain proposal work. Long sessions and growing decks still need that context
+engine; workflow persistence alone does not control context size.
 
 This spec defines a **context engine** around the existing loop rather than a replacement
 for it:

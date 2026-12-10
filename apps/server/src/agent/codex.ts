@@ -235,12 +235,10 @@ export async function runCodexTurn(p: ProjectState, emit: Emit): Promise<{ statu
       threadId = started.thread.id;
     }
 
-    // If this process dies mid-turn, restore the last saved transcript and
-    // start a new Codex thread. The deck tools commit their own changes.
+    // Invalidate the continuation before asking Codex to advance its thread.
+    // The local transcript still contains the submitted request.
     if (prior) {
-      saveProjectSession({ ...p, session: {
-        ...p.session, codexThread: undefined, messages: messages.slice(0, prior.messageCount),
-      } });
+      saveProjectSession(p, { ...p.session, codexThread: undefined });
       delete p.session.codexThread;
     }
     const history = messages.slice(historyStart, -1)
@@ -306,7 +304,7 @@ export async function runCodexTurn(p: ProjectState, emit: Emit): Promise<{ statu
     const savedMessages = messages.slice();
     if (answer) savedMessages.splice(submitted, 0, { role: "assistant", content: answer });
     const codexThread = { id: threadId, messageCount: submitted + Number(Boolean(answer)) };
-    saveProjectSession({ ...p, session: { ...p.session, messages: savedMessages, codexThread } });
+    saveProjectSession(p, { ...p.session, messages: savedMessages, codexThread, inFlight: false });
     p.session.messages = savedMessages;
     p.session.codexThread = codexThread;
     return { status: "completed" };

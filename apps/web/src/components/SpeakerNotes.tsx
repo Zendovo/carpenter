@@ -4,7 +4,7 @@ import { useStore } from "../state/store.js";
 
 export default function SpeakerNotes() {
   const doc = useStore((s) => s.slideDocs[s.activeSlide]?.doc);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState(doc?.notes ?? "");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -55,6 +55,7 @@ export default function SpeakerNotes() {
           <div className="notesbody">
             <textarea
               className="notesarea"
+              tabIndex={open ? undefined : -1}
               value={text}
               maxLength={10000}
               placeholder="What should the presenter say on this slide?"
@@ -69,7 +70,7 @@ export default function SpeakerNotes() {
             />
             <div className="notesfoot">
               <span>{text.length.toLocaleString()} / 10,000</span>
-              <button className="mini" onClick={() => void save()} disabled={!dirty || saving}>
+              <button className="mini" onClick={() => void save()} disabled={!open || !dirty || saving}>
                 {saving ? "Saving…" : "Save notes"}
               </button>
             </div>

@@ -1,47 +1,139 @@
 import { Hono } from "hono";
-import { agentRuntime, checkDeck, CODEX_MODEL, slideImageSources, type Deck, type DeckFurniture, type Slide } from "@carpenter/dialect";
+import { agentRuntime, CODEX_MODEL, checkDeck, slideImageSources, type Deck, type DeckFurniture, type Slide } from "@carpenter/dialect";
 import {
   adoptProject,
+  copyProject,
   createProject,
+  deleteProject,
   getProject,
+  importProjectFolder,
   listProjects,
+  openProjectFolder,
+  openRecentProject,
+  reloadProject,
   projectPayload,
   tryRenameDeck,
   trySetFurniture,
   trySetTheme,
   type ProjectAsset,
 } from "../state/store.js";
-import { EXT_MIME, MIME_EXT, saveProject, saveProjectSettings } from "../state/persist.js";
+import { deckFolder, EXT_MIME, MIME_EXT, saveProjectSettings } from "../state/persist.js";
+import { listFolders, listProjectFiles, missingFile, ProjectFileError, selectWorkspaceLocation, workspaceDestination, workspaceFolder, workspaceLocation } from "../state/project-files.js";
 import { imageSize } from "@carpenter/writer";
 import { importPptx } from "../import/pptx.js";
 import { defaultApiModel, getModelCatalog, invalidateModelCatalog } from "../agent/provider.js";
 import { getCodexModelCatalog } from "../agent/codex.js";
 import { publicModelSettings, saveModelSettings } from "../state/model-settings.js";
 
+import { readProjectPreview } from "../state/project-previews.js";
+
 export const projectRoutes = new Hono();
+
+function stringField(value: unknown, label: string): string {
+  if (typeof value !== "string") throw new ProjectFileError(`${label} is required.`);
+  return value;
+}
+
+function locationId(value: unknown): string | undefined {
+  return value === undefined ? undefined : stringField(value, "Location");
+}
+
+function destination(value: unknown, location?: unknown): string | undefined {
+  return value === undefined ? undefined : workspaceDestination(stringField(value, "Destination"), locationId(location));
+}
+
+projectRoutes.get("/workspace", (c) => {
+  const path = c.req.query("path") ?? "";
+  const location = c.req.query("location");
+  return c.json({ root: workspaceLocation(location), folders: listFolders(workspaceFolder(path, location)) });
+});
+
+projectRoutes.post("/workspace/location", async (c) => {
+  const body = await c.req.json<{ path?: unknown }>().catch(() => ({})) as { path?: unknown };
+  return c.json(selectWorkspaceLocation(stringField(body.path, "Folder path").trim()), 201);
+});
+
+projectRoutes.post("/projects/open", async (c) => {
+  const body = await c.req.json<{ path?: unknown; relocateId?: unknown; location?: unknown }>().catch(() => ({}));
+  const { path, relocateId, location } = body as { path?: unknown; relocateId?: unknown; location?: unknown };
+  const folder = workspaceFolder(stringField(path, "Project folder"), locationId(location));
+  return c.json(projectPayload(openProjectFolder(folder,
+    relocateId === undefined ? undefined : stringField(relocateId, "Project ID"))));
+});
+
+projectRoutes.post("/projects/import-folder", async (c) => {
+  type ImportLocation = { source?: unknown; path?: unknown; sourceLocation?: unknown; location?: unknown };
+  const body = await c.req.json<ImportLocation>().catch(() => ({})) as ImportLocation;
+  return c.json(projectPayload(importProjectFolder(
+    workspaceFolder(stringField(body.source, "Source folder"), locationId(body.sourceLocation)),
+    workspaceDestination(stringField(body.path, "Destination"), locationId(body.location)),
+  )), 201);
+});
+
+projectRoutes.post("/projects/:id/open", (c) => {
+  return c.json(projectPayload(openRecentProject(c.req.param("id"))));
+});
+
+projectRoutes.post("/projects/:id/reload", (c) => {
+  const p = getProject(c.req.param("id"));
+  if (!p) return c.json({ error: "project not found" }, 404);
+  return c.json(projectPayload(reloadProject(p)));
+});
+
+projectRoutes.post("/projects/:id/copy", async (c) => {
+  const p = getProject(c.req.param("id"));
+  if (!p) return c.json({ error: "project not found" }, 404);
+  type CopyLocation = { path?: unknown; location?: unknown };
+  const body = await c.req.json<CopyLocation>().catch(() => ({})) as CopyLocation;
+  const folder = workspaceDestination(stringField(body.path, "Destination"), locationId(body.location));
+  return c.json(projectPayload(copyProject(p, folder)), 201);
+});
+
+projectRoutes.get("/projects/:id/files", (c) => {
+  const p = getProject(c.req.param("id"));
+  if (!p) return c.json({ error: "project not found" }, 404);
+  return c.json(listProjectFiles(deckFolder(p), c.req.query("path") ?? ""));
+});
+
+projectRoutes.get("/projects/:id/thumbnail/:key", (c) => {
+  const image = readProjectPreview(c.req.param("id"), c.req.param("key"));
+  return c.body(new Uint8Array(image), 200, { "Content-Type": "image/png" });
+});
 
 projectRoutes.get("/projects", (c) => c.json(listProjects()));
 
 projectRoutes.post("/projects", async (c) => {
-  const body = await c.req.json<{ title?: string }>().catch(() => ({}) as { title?: string });
+  type NewProject = { title?: string; path?: unknown; useExistingFolder?: boolean; location?: unknown };
+  const body = await c.req.json<NewProject>().catch(() => ({})) as NewProject;
   const title =
     typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 200) : "Untitled deck";
-  const p = createProject(title);
+  const inPlace = body.useExistingFolder === true;
+  const folder = inPlace
+    ? workspaceFolder(stringField(body.path, "Project folder"), locationId(body.location))
+    : destination(body.path, body.location);
+  const p = createProject(title, folder, inPlace);
   return c.json(projectPayload(p), 201);
 });
 
 projectRoutes.get("/projects/:id", (c) => {
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
-  return c.json(projectPayload(p));
+  return c.json(projectPayload(p, c.req.query("chat") !== "0"));
+});
+
+projectRoutes.delete("/projects/:id", async (c) => {
+  const body = await c.req.json<{ managed?: unknown }>().catch(() => ({} as { managed?: unknown }));
+  if (typeof body.managed !== "boolean") return c.json({ error: "Confirm the project storage type before deleting." }, 400);
+  deleteProject(c.req.param("id"), body.managed);
+  return c.json({ ok: true });
 });
 
 /** Rename the deck/project. */
 projectRoutes.patch("/projects/:id", async (c) => {
+  const body = await c.req.json<{ title?: unknown }>().catch(() => ({} as { title?: unknown }));
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
   if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
-  const body = await c.req.json<{ title?: unknown }>().catch(() => ({} as { title?: unknown }));
   if (typeof body.title !== "string") return c.json({ error: "title must be a string" }, 400);
   const r = tryRenameDeck(p, body.title, "user");
   return c.json(
@@ -118,9 +210,9 @@ projectRoutes.post("/settings/model", async (c) => {
 
 /** Select the agent model for this deck. Persisted with the project. */
 projectRoutes.post("/projects/:id/model", async (c) => {
+  const body = await c.req.json<{ model?: unknown; runtime?: unknown }>().catch(() => null) ?? {};
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
-  const body = await c.req.json<{ model?: unknown; runtime?: unknown }>().catch(() => null) ?? {};
   if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
   const { runtime } = body;
   if (runtime !== undefined && ((runtime !== "codex" && runtime !== "api") || body.model !== undefined)) {
@@ -144,10 +236,10 @@ projectRoutes.post("/projects/:id/model", async (c) => {
 
 /** Change the deck theme. Slides referencing theme colors update automatically. */
 projectRoutes.post("/projects/:id/theme", async (c) => {
+  const body = await c.req.json<{ theme?: unknown }>().catch(() => ({}) as { theme?: unknown });
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
   if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
-  const body = await c.req.json<{ theme?: unknown }>().catch(() => ({}) as { theme?: unknown });
   if (!body.theme || typeof body.theme !== "object") {
     return c.json({ error: "body must be {theme: Theme}" }, 400);
   }
@@ -157,10 +249,10 @@ projectRoutes.post("/projects/:id/theme", async (c) => {
 
 /** Set or clear deck-wide header/footer/date/slide-number furniture. */
 projectRoutes.post("/projects/:id/furniture", async (c) => {
+  const body = await c.req.json<{ furniture?: unknown }>().catch(() => ({} as { furniture?: unknown }));
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
   if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
-  const body = await c.req.json<{ furniture?: unknown }>().catch(() => ({} as { furniture?: unknown }));
   if (body.furniture === undefined) return c.json({ error: "body must be {furniture: DeckFurniture | null}" }, 400);
   if (body.furniture !== null && (typeof body.furniture !== "object" || body.furniture === undefined)) {
     return c.json({ error: "furniture must be an object or null" }, 400);
@@ -246,8 +338,8 @@ projectRoutes.post("/projects/import", async (c) => {
     const file = key ? files.get(key) : undefined;
     if (!file) return c.json({ error: `asset missing from import: ${src}` }, 400);
     const ext = src.split(".").pop()?.toLowerCase() ?? "";
-    const mime = EXT_MIME[ext] ?? file.type;
-    if (!MIME_EXT[mime]) {
+    const mime = EXT_MIME[ext];
+    if (!mime || (!MIME_EXT[mime] && mime !== "image/svg+xml")) {
       return c.json({ error: `unsupported asset type for ${src} (${mime || "unknown"})` }, 415);
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -263,7 +355,7 @@ projectRoutes.post("/projects/import", async (c) => {
     return c.json({ error: "imported deck failed the checker", diagnostics: errors }, 422);
   }
 
-  const p = adoptProject(manifest, assets);
+  const p = adoptProject(manifest, assets, destination(form.destination, form.location));
   return c.json(projectPayload(p), 201);
 });
 
@@ -299,9 +391,10 @@ projectRoutes.post("/projects/import-pptx", async (c) => {
         422,
       );
     }
-    const p = adoptProject(imported.manifest, imported.assets);
+    const p = adoptProject(imported.manifest, imported.assets, destination(form.destination, form.location));
     return c.json({ ...projectPayload(p), warnings: imported.warnings }, 201);
   } catch (e) {
+    if (e instanceof ProjectFileError || missingFile(e)) throw e;
     return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
   }
 });

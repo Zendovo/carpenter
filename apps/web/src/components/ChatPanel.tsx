@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { agentRuntime, type AgentRuntime, type ChatAnnotation } from "@carpenter/dialect";
+import { agentRuntime, type AgentRuntime, type ChatAnnotation, type DrawMark } from "@carpenter/dialect";
+import { MARK_COLORS, MARK_INTENT_LABELS } from "@carpenter/renderer";
 import type { ChatItem } from "../state/store.js";
 import { addImage, addSlide, applyFixes, attachDocument } from "../actions.js";
 import { rewritePromptRequest, setModelRequest, type AgentSelection } from "../api.js";
+import { DRAW_TO_PROMPT_ENABLED } from "../features.js";
 import { useStore } from "../state/store.js";
 import { ADD_TO_CHAT, FOCUS_AGENT, focusAgent } from "../ui.js";
 import Markdown from "./Markdown.js";
 import ModelPicker from "./ModelPicker.js";
 
 const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml,.svg,application/pdf,.pdf";
+const NO_MARKS: DrawMark[] = [];
 
 const TOOL_ICONS: Record<string, string> = {
   read_deck: "menu_book",
   read_slide: "description",
+  find_elements: "my_location",
   patch_slide: "edit_note",
   add_slide: "add_box",
   delete_slide: "delete",
@@ -26,6 +30,9 @@ const TOOL_ICONS: Record<string, string> = {
   add_sequence_diagram: "schema",
   add_flowchart: "account_tree",
   add_composition: "dashboard",
+  add_timeline: "timeline",
+  add_map: "map",
+  lookup_map_location: "location_on",
   set_transition: "animation",
   inspect_slide: "visibility",
   inspect_deck: "grid_view",
@@ -135,17 +142,22 @@ function ReasoningBlock({ item }: { item: ChatItem }) {
 export default function ChatPanel({
   onSend,
   checks,
+  composerDisabled = false,
 }: {
-  onSend: (text: string, annotations: ChatAnnotation[]) => void;
+  onSend: (text: string, annotations: ChatAnnotation[], marks: DrawMark[]) => void;
   checks?: ReactNode;
+  composerDisabled?: boolean;
 }) {
   const chat = useStore((s) => s.chat);
   const busy = useStore((s) => s.chatBusy);
+  const busyInAnotherChat = useStore((s) => s.runningChatId !== null && s.runningChatId !== s.chatId);
   const projectId = useStore((s) => s.projectId);
   const model = useStore((s) => s.model);
   const runtime = agentRuntime(model);
   const selectedId = useStore((s) => s.selectedId);
   const annotations = useStore((s) => s.annotations);
+  const marks = useStore((s) => DRAW_TO_PROMPT_ENABLED ? s.marks : NO_MARKS);
+  const markupMode = useStore((s) => DRAW_TO_PROMPT_ENABLED && s.markupMode);
   const diagnostics = useStore((s) => s.diagnostics);
   const slideDocs = useStore((s) => s.slideDocs);
   const active = useStore((s) => s.activeSlide);
@@ -162,6 +174,21 @@ export default function ChatPanel({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const fixable = diagnostics.filter((d) => d.slide !== undefined && d.fixes.length > 0);
+
+  const markGroups = useMemo(() => {
+    const map = new Map<string, { key: string; page: number; index: number; marks: DrawMark[] }>();
+    for (const mark of marks) {
+      const index = mark.slideId ? slideDocs.findIndex((sd) => sd.doc.id === mark.slideId) : -1;
+      const page = index >= 0 ? index + 1 : mark.slide;
+      const key = index >= 0 ? `idx:${index}` : `pg:${mark.slide}`;
+      const group = map.get(key);
+      if (group) group.marks.push(mark);
+      else map.set(key, { key, page, index, marks: [mark] });
+    }
+    return [...map.values()]
+      .map((g) => ({ ...g, marks: [...g.marks].sort((a, b) => a.n - b.n) }))
+      .sort((a, b) => a.page - b.page);
+  }, [marks, slideDocs]);
 
   const candidates = useMemo(
     () =>
@@ -242,11 +269,13 @@ export default function ChatPanel({
 
   function send(): void {
     const t = text.trim();
-    if ((!t && annotations.length === 0) || busy || savingModel) return;
-    onSend(t, annotations);
+    const currentMarks = DRAW_TO_PROMPT_ENABLED ? useStore.getState().marks : NO_MARKS;
+    if ((!t && annotations.length === 0 && currentMarks.length === 0) || busy || savingModel || composerDisabled) return;
+    onSend(t, annotations, currentMarks);
     setText("");
     setMentionQuery(null);
     useStore.getState().clearAnnotations();
+    // Markup is a persistent layer; it stays until the user clears it.
   }
 
   async function selectAgent(selection: AgentSelection): Promise<boolean> {
@@ -379,6 +408,21 @@ export default function ChatPanel({
                     ))}
                   </div>
                 ) : null}
+                {DRAW_TO_PROMPT_ENABLED && it.marks?.length ? (
+                  <div className="msgrefs">
+                    {it.marks.map((m) => (
+                      <span
+                        key={m.id}
+                        className={`msgref msgmark ${m.intent}`}
+                        title={m.label ? `Mark ${m.n}: ${m.label}` : `Mark ${m.n}`}
+                      >
+                        <span className="mkbadge" style={{ background: MARK_COLORS[m.intent] }}>{m.n}</span>
+                        {m.action ?? (m.intent === "destructive" ? "remove" : "change")}
+                        <span className="msgrefpg">pg{m.slide}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
                 {it.text ? <div>{renderUserText(it.text)}</div> : null}
               </div>
             );
@@ -405,18 +449,18 @@ export default function ChatPanel({
         {busy ? (
           <div className="busy">
             <span className="material-symbols-outlined">auto_awesome</span>
-            Working…
+            {busyInAnotherChat ? "Agent is working in another chat…" : "Working…"}
           </div>
         ) : null}
       </div>
 
-      {chat.length === 0 && !busy && !text.trim() && annotations.length === 0 && !composerFocused ? (
+      {chat.length === 0 && !busy && !text.trim() && annotations.length === 0 && marks.length === 0 && !composerFocused ? (
         <div className="emptychat">
           <div className="emptyicon">
             <span className="material-symbols-outlined">handyman</span>
           </div>
           <h3>Carpenter</h3>
-          <p>Edit the deck, build a slide, or ask about the current selection.</p>
+          <p>Ask Carpenter to edit a slide or build the deck. Select or annotate an element to point to it.</p>
           <div className="emptysuggestions">
             <button onClick={() => focusAgent("Make this slide clearer and more direct.")}>
               Make this slide clearer
@@ -497,6 +541,60 @@ export default function ChatPanel({
             Align
           </button>
         </div>
+
+        {marks.length > 0 ? (
+          <div className="annotations marktray">
+            <div className="annotationshead">
+              <span>
+                <span className="material-symbols-outlined">draw</span>
+                Markup
+              </span>
+              <button onClick={() => useStore.getState().clearMarks()} title="Clear all markup">
+                Clear
+              </button>
+            </div>
+            {markGroups.map((group) => (
+              <div key={group.key} className="markgroup">
+                <span className="markgrouppg">pg{group.page}</span>
+                <div className="markgrouplist">
+                  {group.marks.map((mark) => (
+                    <span
+                      key={mark.id}
+                      className={`annotationchip markchip ${mark.intent}`}
+                      title={`${MARK_INTENT_LABELS[mark.intent]}${mark.label ? ` · ${mark.label}` : ""}`}
+                    >
+                      <span className="mkbadge" style={{ background: MARK_COLORS[mark.intent] }}>
+                        {mark.n}
+                      </span>
+                      <button
+                        className="markchipmain"
+                        title={group.index >= 0 ? "Edit this mark" : "Slide no longer exists"}
+                        disabled={group.index < 0}
+                        onClick={() => {
+                          if (group.index < 0) return;
+                          useStore.getState().setActive(group.index);
+                          useStore.getState().editMark(mark.id);
+                        }}
+                      >
+                        <span className="markaction">
+                          {mark.action ?? (mark.intent === "destructive" ? "remove" : "change")}
+                        </span>
+                        {mark.label ? <span className="marklabel">{mark.label}</span> : null}
+                      </button>
+                      <button
+                        title="Remove mark"
+                        aria-label={`Remove mark ${mark.n}`}
+                        onClick={() => useStore.getState().removeMark(mark.id)}
+                      >
+                        <span className="material-symbols-outlined">close</span>
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
 
         {annotations.length > 0 ? (
           <div className="annotations">
@@ -586,14 +684,27 @@ export default function ChatPanel({
             placeholder={
               busy
                 ? "Working…"
-                : annotations.length > 0
-                  ? "Add a note for these annotations, or send as-is…"
-                  : "Ask Carpenter to edit this slide or @mention an element…"
+                : marks.length > 0
+                  ? "Add a note for the attached context, or send as-is…"
+                  : annotations.length > 0
+                    ? "Add a note for these annotations, or send as-is…"
+                    : "Ask Carpenter to edit this slide or @mention an element…"
             }
             disabled={busy}
           />
           <div className="composerbar">
             <div className="left">
+              {DRAW_TO_PROMPT_ENABLED ? (
+                <button
+                  className={`iconbtn ${markupMode ? "active" : ""}`}
+                  title={markupMode ? "Exit markup mode" : "Draw on the slide to prompt"}
+                  aria-label={markupMode ? "Exit markup mode" : "Draw on the slide to prompt"}
+                  aria-pressed={markupMode}
+                  onClick={() => useStore.getState().setMarkupMode(!markupMode)}
+                >
+                  <span className="material-symbols-outlined">draw</span>
+                </button>
+              ) : null}
               <button
                 className="iconbtn"
                 title={selectedId ? `Mention @${selectedId}` : "Select an element first"}
@@ -637,7 +748,7 @@ export default function ChatPanel({
             <button
               className="sendbtn"
               onClick={send}
-              disabled={busy || savingModel || (!text.trim() && annotations.length === 0)}
+              disabled={busy || composerDisabled || savingModel || (!text.trim() && annotations.length === 0 && marks.length === 0)}
             >
               Send
               <span className="material-symbols-outlined">arrow_upward</span>

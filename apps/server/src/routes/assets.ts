@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { imageSize } from "@carpenter/writer";
 import { getProject } from "../state/store.js";
-import { MIME_EXT, saveAsset } from "../state/persist.js";
+import { MIME_EXT, privateProjectPath, projectEntryExists, saveAsset } from "../state/persist.js";
 import { rasterizeSvg } from "../assets/svg.js";
+import { projectUpload } from "./project-upload.js";
+import type { ProjectState } from "../state/store.js";
 
 export const assetRoutes = new Hono();
 
@@ -33,18 +36,7 @@ assetRoutes.post("/projects/:id/assets", async (c) => {
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await c.req.parseBody()) as Record<string, unknown>;
-  } catch {
-    return c.json({ error: "expected multipart/form-data with a 'file' field" }, 400);
-  }
-
-  const raw = body["file"];
-  const file = Array.isArray(raw) ? raw[0] : raw;
-  if (!(file instanceof File)) {
-    return c.json({ error: "multipart field 'file' is required" }, 400);
-  }
+  const { file, source } = await projectUpload(c.req, p, "image", MAX_BYTES);
 
   if (file.size > MAX_BYTES) {
     return c.json({ error: `image too large (max ${MAX_BYTES / 1024 / 1024} MB)` }, 413);
@@ -54,61 +46,73 @@ assetRoutes.post("/projects/:id/assets", async (c) => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const base = sanitize(file.name);
 
+  let asset;
   if (isSvg) {
-    let png;
     try {
-      png = await rasterizeSvg(bytes, file.name);
+      const png = await rasterizeSvg(bytes, file.name);
+      asset = { ...png, mime: "image/png" };
     } catch (e) {
       return c.json(
         { error: `SVG could not be rendered: ${e instanceof Error ? e.message : String(e)}` },
         415,
       );
     }
-    let name = `${base}.png`;
-    for (let n = 2; p.assets.has(assetSrc(name)); n++) name = `${base}-${n}.png`;
-    const src = assetSrc(name);
-    p.assets.set(src, { bytes: png.bytes, mime: "image/png", w: png.w, h: png.h });
-    saveAsset(p, src, p.assets.get(src)!);
-    return c.json({ src, name, mime: "image/png", w: png.w, h: png.h }, 201);
+  } else {
+    if (!MIME_EXT[file.type]) {
+      return c.json({ error: `unsupported image type '${file.type || "unknown"}' (png, jpeg, gif, svg)` }, 415);
+    }
+    const dim = imageSize(bytes);
+    if (!dim) return c.json({ error: "image could not be decoded" }, 415);
+    asset = { bytes, mime: file.type, ...dim };
   }
 
-  const ext = MIME_EXT[file.type];
-  if (!ext) {
-    return c.json({ error: `unsupported image type '${file.type || "unknown"}' (png, jpeg, gif, svg)` }, 415);
+  let name = file.name;
+  let src = source;
+  if (!src || isSvg) {
+    const ext = MIME_EXT[asset.mime];
+    name = `${base}.${ext}`;
+    for (let n = 2; p.assets.has(assetSrc(name)) || projectEntryExists(p, assetSrc(name)); n++) {
+      name = `${base}-${n}.${ext}`;
+    }
+    src = assetSrc(name);
+    saveAsset(p, src, asset);
   }
+  p.assets.set(src, asset);
+  return c.json({ src, name, mime: asset.mime, w: asset.w, h: asset.h }, 201);
+});
 
-  const dim = imageSize(bytes);
-  if (!dim) return c.json({ error: "image could not be decoded" }, 415);
+function serveAsset(p: ProjectState | undefined, src: string): Response {
+  const asset = p?.assets.get(src);
+  if (!asset) return new Response("Asset not found.", { status: 404 });
+  return new Response(asset.bytes, {
+    headers: {
+      "content-type": asset.mime,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox; default-src 'none'",
+    },
+  });
+}
 
-  let name = `${base}.${ext}`;
-  for (let n = 2; p.assets.has(assetSrc(name)); n++) name = `${base}-${n}.${ext}`;
-  const src = assetSrc(name);
-
-  p.assets.set(src, { bytes, mime: file.type, ...dim });
-  saveAsset(p, src, p.assets.get(src)!);
-  return c.json({ src, name, mime: file.type, ...dim }, 201);
+assetRoutes.get("/projects/:id/asset", (c) => {
+  return serveAsset(getProject(c.req.param("id")), c.req.query("src") ?? "");
 });
 
 assetRoutes.get("/projects/:id/assets/:name", (c) => {
-  const p = getProject(c.req.param("id"));
-  if (!p) return c.json({ error: "project not found" }, 404);
-  const asset = p.assets.get(assetSrc(c.req.param("name")));
-  if (!asset) return c.json({ error: "asset not found" }, 404);
-  return c.body(asset.bytes, 200, {
-    "content-type": asset.mime,
-    // Names are unique per upload, so the bytes behind a URL never change.
-    "cache-control": "public, max-age=31536000, immutable",
-  });
+  return serveAsset(getProject(c.req.param("id")), assetSrc(c.req.param("name")));
 });
 
-/** Transient screenshots produced by the agent's visual inspection tools. */
+/** Screenshots produced by the agent's visual inspection tools. */
 assetRoutes.get("/projects/:id/visuals/:name", (c) => {
   const p = getProject(c.req.param("id"));
   if (!p) return c.json({ error: "project not found" }, 404);
-  const visual = p.visuals.get(c.req.param("name"));
-  if (!visual) return c.json({ error: "visual not found" }, 404);
-  return c.body(visual.bytes, 200, {
-    "content-type": visual.mime,
-    "cache-control": "no-store",
-  });
+  const name = c.req.param("name");
+  if (!/^\d+-[a-f0-9]{8}\.png$/.test(name)) return c.json({ error: "visual not found" }, 404);
+  const cached = p.visuals.get(name)?.bytes;
+  try {
+    const bytes = cached ?? new Uint8Array(readFileSync(privateProjectPath(p.id, `visuals/${name}`)));
+    return c.body(bytes, 200, { "content-type": "image/png", "cache-control": "no-store" });
+  } catch {
+    return c.json({ error: "visual not found" }, 404);
+  }
 });

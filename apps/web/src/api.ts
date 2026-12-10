@@ -1,15 +1,20 @@
-import type { AgentRuntime, Deck, DeckFurniture, Diagnostic, PatchOp, SlideDoc, Theme } from "@carpenter/dialect";
+import type { AgentRuntime, ChatView, Deck, DeckFurniture, Diagnostic, PatchOp, SlideDoc, Theme } from "@carpenter/dialect";
+import { useStore } from "./state/store.js";
 
 export async function streamEvents(
   url: string,
   body: unknown,
   onEvent: (event: string, data: Record<string, unknown>) => void,
 ): Promise<unknown> {
-  const res = await fetch(url, {
+  const res = await projectFetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (!res.ok) {
+    const failure = await res.json().catch(() => null);
+    throw new Error(failure?.error ?? `Request failed (${res.status}).`);
+  }
   const ct = res.headers.get("content-type") ?? "";
   if (!ct.includes("text/event-stream")) {
     return res.json().catch(() => null);
@@ -43,10 +48,10 @@ export async function streamEvents(
   return null;
 }
 
-/** Deck-relative `assets/*` paths map to the project's asset endpoint. */
+/** Project files are served by Carpenter under the current project ID. */
 export function assetUrl(projectId: string, src: string): string {
-  if (!src.startsWith("assets/")) return src;
-  return `/api/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(src.slice("assets/".length))}`;
+  if (src.startsWith("data:")) return src;
+  return `/api/projects/${encodeURIComponent(projectId)}/asset?src=${encodeURIComponent(src)}`;
 }
 
 /** Rewrite the composer draft with the configured model; the result is not sent. */
@@ -64,6 +69,15 @@ export async function rewritePromptRequest(
   return { prompt: body.prompt };
 }
 
+function projectFileBody(file: File | string): RequestInit {
+  if (typeof file === "string") {
+    return { headers: { "content-type": "application/json" }, body: JSON.stringify({ path: file }) };
+  }
+  const form = new FormData();
+  form.append("file", file);
+  return { body: form };
+}
+
 export interface UploadedAsset {
   src: string;
   name: string;
@@ -72,12 +86,10 @@ export interface UploadedAsset {
   h?: number;
 }
 
-export async function uploadAsset(projectId: string, file: File): Promise<UploadedAsset> {
-  const form = new FormData();
-  form.append("file", file);
+export async function uploadAsset(projectId: string, file: File | string): Promise<UploadedAsset> {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/assets`, {
     method: "POST",
-    body: form,
+    ...projectFileBody(file),
   });
   const body = (await res.json().catch(() => null)) as (UploadedAsset & { error?: string }) | null;
   if (!res.ok || !body?.src) throw new Error(body?.error ?? `upload failed (${res.status})`);
@@ -98,12 +110,10 @@ export interface DocumentCard {
   createdAt: string;
 }
 
-export async function uploadDocument(projectId: string, file: File): Promise<DocumentCard> {
-  const form = new FormData();
-  form.append("file", file);
+export async function uploadDocument(projectId: string, file: File | string): Promise<DocumentCard> {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/documents`, {
     method: "POST",
-    body: form,
+    ...projectFileBody(file),
   });
   const body = (await res.json().catch(() => null)) as (DocumentCard & { error?: string }) | null;
   if (!res.ok || !body?.id) throw new Error(body?.error ?? `PDF upload failed (${res.status})`);
@@ -115,58 +125,28 @@ export interface PatchResult {
   diagnostics: Diagnostic[];
 }
 
-export async function patchSlide(
-  projectId: string,
-  slideId: string,
-  ops: PatchOp[],
-): Promise<PatchResult> {
-  const res = await fetch(
-    `/api/projects/${encodeURIComponent(projectId)}/slides/${encodeURIComponent(slideId)}`,
-    {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ops }),
-    },
-  );
-  const body = (await res.json().catch(() => null)) as (PatchResult & { error?: string }) | null;
-  if (typeof body?.applied !== "boolean") {
-    throw new Error(body?.error ?? `patch failed (${res.status})`);
-  }
-  return body;
+export function patchSlide(projectId: string, slideId: string, ops: PatchOp[]): Promise<PatchResult> {
+  return mutation(projectId, `/slides/${encodeURIComponent(slideId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ops }),
+  });
 }
 
-export async function renameProjectRequest(
-  projectId: string,
-  title: string,
-): Promise<PatchResult & { title?: string }> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+export function renameProjectRequest(projectId: string, title: string): Promise<PatchResult & { title?: string }> {
+  return mutation(projectId, "", {
     method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ title }),
   });
-  const body = (await res.json().catch(() => null)) as
-    | (PatchResult & { title?: string; error?: string })
-    | null;
-  if (typeof body?.applied !== "boolean") {
-    throw new Error(body?.error ?? `rename failed (${res.status})`);
-  }
-  return body;
 }
 
-export async function setFurnitureRequest(
-  projectId: string,
-  furniture: DeckFurniture | null,
-): Promise<PatchResult> {
-  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/furniture`, {
+export function setFurnitureRequest(projectId: string, furniture: DeckFurniture | null): Promise<PatchResult> {
+  return mutation(projectId, "/furniture", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ furniture }),
   });
-  const body = (await res.json().catch(() => null)) as (PatchResult & { error?: string }) | null;
-  if (typeof body?.applied !== "boolean") {
-    throw new Error(body?.error ?? `furniture update failed (${res.status})`);
-  }
-  return body;
 }
 
 /** POST the deck and hand the resulting .pptx to the browser's download machinery. */
@@ -193,6 +173,9 @@ export async function exportDeck(projectId: string, fallbackName: string): Promi
 export interface ProjectPayload {
   id: string;
   title: string;
+  folder: string;
+  managed: boolean;
+  saveError: string | null;
   manifest: Deck;
   slideDocs: SlideDoc[];
   assets: string[];
@@ -201,6 +184,7 @@ export interface ProjectPayload {
   canUndo: boolean;
   canRedo: boolean;
   model?: string;
+  chat?: ChatView;
 }
 
 export interface ModelOption {
@@ -278,17 +262,41 @@ interface MutationResult {
   slideId?: string;
 }
 
-async function mutation(url: string, init: RequestInit): Promise<MutationResult> {
-  const res = await fetch(url, init);
-  const body = (await res.json().catch(() => null)) as (MutationResult & { error?: string }) | null;
-  if (typeof body?.applied !== "boolean") {
-    throw new Error(body?.error ?? `request failed (${res.status})`);
+async function mutation(
+  projectId: string,
+  endpoint: string,
+  init: RequestInit,
+): Promise<MutationResult & { title?: string }> {
+  const bump = (delta: number) => {
+    if (useStore.getState().projectId === projectId) {
+      useStore.setState((state) => ({ pendingSaves: Math.max(0, state.pendingSaves + delta) }));
+    }
+  };
+  bump(1);
+  try {
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}${endpoint}`, init);
+    const body = (await res.json().catch(() => null)) as (MutationResult & { title?: string; error?: string }) | null;
+    if (typeof body?.applied !== "boolean") {
+      throw new Error(body?.error ?? `request failed (${res.status})`);
+    }
+    const failure = body.diagnostics.find((item) => item.code === "PROJECT_SAVE_FAILED");
+    if (useStore.getState().projectId === projectId) {
+      if (failure) useStore.setState({ saveError: failure.message, saveRequestError: null });
+      else if (body.applied) useStore.setState({ saveRequestError: null });
+    }
+    return body;
+  } catch (error) {
+    if (useStore.getState().projectId === projectId) {
+      useStore.setState({ saveRequestError: error instanceof Error ? error.message : "The edit could not be saved." });
+    }
+    throw error;
+  } finally {
+    bump(-1);
   }
-  return body;
 }
 
 export function addSlideRequest(projectId: string, layout?: string): Promise<MutationResult> {
-  return mutation(`/api/projects/${encodeURIComponent(projectId)}/slides`, {
+  return mutation(projectId, "/slides", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(layout ? { layout } : {}),
@@ -296,7 +304,7 @@ export function addSlideRequest(projectId: string, layout?: string): Promise<Mut
 }
 
 export function setThemeRequest(projectId: string, theme: Theme): Promise<MutationResult> {
-  return mutation(`/api/projects/${encodeURIComponent(projectId)}/theme`, {
+  return mutation(projectId, "/theme", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ theme }),
@@ -305,13 +313,12 @@ export function setThemeRequest(projectId: string, theme: Theme): Promise<Mutati
 
 export function deleteSlideRequest(projectId: string, slideId: string): Promise<MutationResult> {
   return mutation(
-    `/api/projects/${encodeURIComponent(projectId)}/slides/${encodeURIComponent(slideId)}`,
-    { method: "DELETE" },
+    projectId, `/slides/${encodeURIComponent(slideId)}`, { method: "DELETE" },
   );
 }
 
 export function reorderSlidesRequest(projectId: string, order: string[]): Promise<MutationResult> {
-  return mutation(`/api/projects/${encodeURIComponent(projectId)}/slides/reorder`, {
+  return mutation(projectId, "/slides/reorder", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ order }),
@@ -319,21 +326,23 @@ export function reorderSlidesRequest(projectId: string, order: string[]): Promis
 }
 
 export function undoRequest(projectId: string): Promise<MutationResult> {
-  return mutation(`/api/projects/${encodeURIComponent(projectId)}/undo`, { method: "POST" });
+  return mutation(projectId, "/undo", { method: "POST" });
 }
 
 export function redoRequest(projectId: string): Promise<MutationResult> {
-  return mutation(`/api/projects/${encodeURIComponent(projectId)}/redo`, { method: "POST" });
+  return mutation(projectId, "/redo", { method: "POST" });
 }
 
 /** Upload a whole deck folder (webkitdirectory); field names carry relative paths. */
-export async function importDeckRequest(files: File[]): Promise<ProjectPayload> {
+export async function importDeckRequest(files: File[], destination: string, location?: string): Promise<ProjectPayload> {
   const form = new FormData();
   for (const f of files) {
     const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
     form.append(rel, f);
   }
-  const res = await fetch("/api/projects/import", { method: "POST", body: form });
+  form.append("destination", destination);
+  if (location !== undefined) form.append("location", location);
+  const res = await projectFetch("/api/projects/import", { method: "POST", body: form });
   const body = (await res.json().catch(() => null)) as (ProjectPayload & { error?: string }) | null;
   if (!res.ok || !body?.id) throw new Error(body?.error ?? `import failed (${res.status})`);
   return body;
@@ -342,13 +351,104 @@ export async function importDeckRequest(files: File[]): Promise<ProjectPayload> 
 /** Import an existing .pptx (theme, text, images, charts, notes). */
 export async function importPptxRequest(
   file: File,
+  destination: string,
+  location?: string,
 ): Promise<ProjectPayload & { warnings?: string[] }> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch("/api/projects/import-pptx", { method: "POST", body: form });
+  form.append("destination", destination);
+  if (location !== undefined) form.append("location", location);
+  const res = await projectFetch("/api/projects/import-pptx", { method: "POST", body: form });
   const body = (await res.json().catch(() => null)) as
     | (ProjectPayload & { error?: string; warnings?: string[] })
     | null;
   if (!res.ok || !body?.id) throw new Error(body?.error ?? `pptx import failed (${res.status})`);
   return body;
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  slides: number;
+  folder: string;
+  managed: boolean;
+  missing: boolean;
+  thumbnail?: string;
+  previewPending: boolean;
+}
+
+export interface ProjectFileListing {
+  folders: string[];
+  files: { name: string; kind: "image" | "pdf" }[];
+}
+
+async function projectFetch(url: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (response.status !== 401 || url === "/api/session") return response;
+  const session = await fetch("/api/session");
+  return session.ok ? fetch(url, init) : response;
+}
+
+async function projectRequest<T>(path: string, body?: unknown): Promise<T> {
+  const res = await projectFetch(`/api${path}`, body === undefined ? undefined : {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result?.error ?? `Request failed (${res.status}).`);
+  return result as T;
+}
+
+export const connectProjectSession = () => projectRequest<{ launchProjectId?: string }>("/session");
+export const listProjects = () => projectRequest<ProjectSummary[]>("/projects");
+export interface WorkspaceLocation {
+  root: string;
+  id?: string;
+}
+
+export const selectWorkspaceLocation = (path: string) =>
+  projectRequest<{ root: string; id: string }>("/workspace/location", { path });
+export const listWorkspace = (path: string, location?: string) => {
+  const query = new URLSearchParams({ path });
+  if (location !== undefined) query.set("location", location);
+  return projectRequest<{ root: string; folders: string[] }>(`/workspace?${query}`);
+};
+export const newProject = (path: string, title: string, useExistingFolder = false, location?: string) =>
+  projectRequest<ProjectPayload>("/projects", { path, title, useExistingFolder, location });
+export const openProjectFolder = (path: string, relocateId?: string, location?: string) =>
+  projectRequest<ProjectPayload>("/projects/open", { path, relocateId, location });
+export const openRecentProject = (id: string) =>
+  projectRequest<ProjectPayload>(`/projects/${encodeURIComponent(id)}/open`, {});
+export const reloadProject = (id: string) =>
+  projectRequest<ProjectPayload>(`/projects/${encodeURIComponent(id)}/reload`, {});
+export const copyProject = (id: string, path: string, location?: string) =>
+  projectRequest<ProjectPayload>(`/projects/${encodeURIComponent(id)}/copy`, { path, location });
+export const importProjectFolder = (source: string, path: string, sourceLocation?: string, location?: string) =>
+  projectRequest<ProjectPayload>("/projects/import-folder", { source, path, sourceLocation, location });
+export const listProjectFiles = (id: string, path: string) =>
+  projectRequest<ProjectFileListing>(`/projects/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`);
+
+
+export const chatPath = (projectId: string, chatId: string) =>
+  `/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}`;
+export const getChat = (projectId: string, chatId: string) =>
+  projectRequest<ChatView>(chatPath(projectId, chatId));
+export const createChat = (projectId: string) =>
+  projectRequest<ChatView>(`/projects/${encodeURIComponent(projectId)}/chats`, {});
+export const selectChat = (projectId: string, chatId: string) =>
+  projectRequest<ChatView>(`${chatPath(projectId, chatId)}/select`, {});
+export const cancelRun = (projectId: string, runId: string) =>
+  projectRequest(`/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(runId)}/cancel`, {});
+
+export async function deleteProject(id: string, managed: boolean): Promise<void> {
+  const response = await projectFetch(`/api/projects/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ managed }),
+  });
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    throw new Error(failure?.error ?? `Request failed (${response.status}).`);
+  }
 }
