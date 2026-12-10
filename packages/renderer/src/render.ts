@@ -163,11 +163,15 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
     }
     if (isDiagram(el)) {
       const diagram = resolveDiagram({ ...el, box: { ...el.box, x: 0, y: 0 } });
+      const sequence = el.type === "sequenceDiagram";
       const content = "elements" in diagram
-        ? diagram.elements.map((child, index) => elementHtml(child, "", `${markerId}-${index}`, true)).join("")
+        ? diagram.elements.map((child, index) => {
+          const participant = sequence && /\.participant-\d+$/.test(child.id);
+          return elementHtml(child, participant ? "data-sequence-participant" : "", `${markerId}-${index}`, true);
+        }).join("")
         : "";
       const label = el.alt ?? DIAGRAM_LABEL[el.type];
-      return `<div class="${cls.trim()}" ${attrs} style="${pos}" role="group" aria-label="${esc(label)}">${content}</div>`;
+      return `<div class="${cls.trim()}" ${attrs}${sequence ? ' data-sequence-diagram' : ''} style="${pos}" role="group" aria-label="${esc(label)}">${content}</div>`;
     }
     const textAttrs = part ? `data-composed-text="${esc(el.id)}"` : attrs;
     return textElementHtml(el, `${cls}el-text`, textAttrs, theme, slot?.style);

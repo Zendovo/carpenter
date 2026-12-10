@@ -49,6 +49,8 @@ const MUTATION_TOOLS = new Set([
   "reorder_slides",
   "set_bg",
   "set_furniture",
+  "set_deck_theme",
+  "set_project_design",
   "add_chart",
   "add_table",
   "add_shape",
@@ -111,7 +113,9 @@ function looksLikeProgressOnly(text: string): boolean {
 export async function driveLoop(opts: DriveOpts): Promise<void> {
   const { p, provider, emit } = opts;
   const messages = p.session.messages;
-  if (messages[0]?.role !== "system") messages.unshift({ role: "system", content: systemPrompt() });
+  const instructions = { role: "system" as const, content: systemPrompt() };
+  if (messages[0]?.role === "system") messages[0] = instructions;
+  else messages.unshift(instructions);
 
   const maxIter = opts.maxIter ?? envInt("AGENT_MAX_ITER", DEFAULT_MAX_ITER);
   const maxToolCalls = opts.maxToolCalls ?? envInt("AGENT_MAX_TOOL_CALLS", DEFAULT_MAX_TOOL_CALLS);
@@ -156,6 +160,36 @@ export async function driveLoop(opts: DriveOpts): Promise<void> {
     ephemeralVisual = null;
   };
 
+  const streamOpts = {
+    onText: (text: string) => { void emit({ type: "assistant_delta", text }); },
+    onReasoning,
+  };
+
+  const completeWithInspection = async (
+    tools: ReturnType<typeof toolSpecs>, suffix?: ProviderMessage,
+  ) => {
+    const complete = () => provider.complete(suffix ? [...messages, suffix] : messages, tools, streamOpts);
+    try {
+      return await complete();
+    } catch (error) {
+      if (!ephemeralVisual) throw error;
+      // Keep rendered measurements available when a provider rejects images.
+      log(`provider rejected visual input; retrying without images: ${error instanceof Error ? error.message : String(error)}`);
+      dropEphemeralVisual();
+      messages.push({
+        role: "system",
+        content: "The provider rejected the latest inspection images. Use the textual diagnostics and report these images as visually unverified.",
+      });
+      await emit({
+        type: "notice",
+        message: "The selected model rejected the screenshot. The agent can still read the diagnostics.",
+      });
+      return await complete();
+    } finally {
+      dropEphemeralVisual();
+    }
+  };
+
   const wrapUp = async (reason: string): Promise<void> => {
     opts.onStop?.(reason);
     log(`wrap-up: ${reason}`);
@@ -163,14 +197,9 @@ export async function driveLoop(opts: DriveOpts): Promise<void> {
       type: "notice",
       message: `Agent reached its runtime limit (${reason}) and is wrapping up with a summary.`,
     });
-    const res = await provider.complete(
-      [...messages, { role: "system", content: `${WRAP_UP}\nHarness note: ${reason}.` }],
-      [],
-      {
-        onText: (t) => void emit({ type: "assistant_delta", text: t }),
-        onReasoning,
-      },
-    );
+    const res = await completeWithInspection([], {
+      role: "system", content: `${WRAP_UP}\nHarness note: ${reason}.`,
+    });
     const text = res.text?.trim()
       ? res.text
       : "I reached the runtime limit before finishing. The deck state so far is saved; send a follow-up to continue.";
@@ -217,28 +246,7 @@ export async function driveLoop(opts: DriveOpts): Promise<void> {
       return;
     }
 
-    const streamOpts = {
-      onText: (t: string) => {
-        void emit({ type: "assistant_delta", text: t });
-      },
-      onReasoning,
-    };
-    let res;
-    try {
-      res = await provider.complete(messages, toolSpecs(), streamOpts);
-    } catch (e) {
-      if (!ephemeralVisual) throw e;
-      // Some models reject image input. The screenshot remains available in the
-      // UI and tool summary, but this model continues with text diagnostics.
-      log(`provider rejected visual input; retrying without images: ${e instanceof Error ? e.message : String(e)}`);
-      dropEphemeralVisual();
-      await emit({
-        type: "notice",
-        message: "The selected model rejected the screenshot; continuing with text diagnostics.",
-      });
-      res = await provider.complete(messages, toolSpecs(), streamOpts);
-    }
-    dropEphemeralVisual();
+    const res = await completeWithInspection(toolSpecs());
     log(
       `round=${i + 1} finish=${res.finishReason ?? "?"} tools=${res.toolCalls?.length ?? 0} ` +
         `text=${res.text?.length ?? 0} toolCount=${toolCalls} tokens=${res.usage?.totalTokens ?? "?"}`,

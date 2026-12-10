@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { privateProjectPath } from "../state/persist.js";
+import { PROJECT_DESIGN_FILE, readDesignGuidelines, readProjectDesign, saveProjectDesign } from "../state/deck-design.js";
 import { writeAtomic } from "../state/project-files.js";
 import type {
   AgentEvent,
@@ -22,13 +23,13 @@ import type {
   TimelineElement,
   Transition,
 } from "@carpenter/dialect";
-import { checkDeck, connectorGeometry, deckLayouts, elementsNear, findLayout, isConnectorShape, subschemaErrors, walkElements } from "@carpenter/dialect";
+import { checkDeck, connectorGeometry, deckLayouts, deckTheme, THEME_COLOR_KEYS, elementsNear, findLayout, isConnectorShape, subschemaErrors, walkElements } from "@carpenter/dialect";
 import { lookupMapPlace } from "./map-places.js";
 import type { ProviderImage, ToolSpec } from "./provider.js";
 import {
   bundleOf,
   newSlide, resolveSlide, tryAddSlide, tryApplyPatch, tryDeleteSlide, tryReorderSlides, trySetBg,
-  trySetFurniture,
+  trySetFurniture, trySetTheme,
   type ProjectState,
 } from "../state/store.js";
 import { captureDeck, captureSlide } from "../visual/screenshot.js";
@@ -148,6 +149,47 @@ export function toolSpecs(): ToolSpec[] {
       name: "read_deck",
       description: "Read the deck manifest: slide order, ids, element ids/roles, first text of each element.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+    {
+      name: "read_deck_design",
+      description: "Read the current reusable user guidelines, project design brief and active native deck theme.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+    {
+      name: "set_project_design",
+      description: "Save the project-specific design brief as editable Markdown. Pass projectDesign.revision from read_deck_design, null if absent.",
+      parameters: {
+        type: "object",
+        properties: { markdown: { type: "string" }, revision: { type: ["string", "null"] } },
+        required: ["markdown", "revision"],
+      },
+    },
+    {
+      name: "set_deck_theme",
+      description: "Apply a full native deck theme for new deck creation or an explicitly requested restyle. Theme references across the deck update.",
+      parameters: {
+        type: "object",
+        properties: {
+          theme: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              colors: {
+                type: "object",
+                properties: Object.fromEntries(THEME_COLOR_KEYS.map((key) => [key, { type: "string", description: "#RRGGBB" }])),
+                required: THEME_COLOR_KEYS,
+              },
+              fonts: {
+                type: "object",
+                properties: { major: { type: "string" }, minor: { type: "string" } },
+                required: ["major", "minor"],
+              },
+            },
+            required: ["name", "colors", "fonts"],
+          },
+        },
+        required: ["theme"],
+      },
     },
     {
       name: "read_slide",
@@ -459,7 +501,7 @@ export function toolSpecs(): ToolSpec[] {
     {
       name: "inspect_deck",
       description:
-        "Render a contact sheet (up to 12 slides per image) of the whole deck. Use once near the end to check narrative/visual coherence across slides, then fix outliers and inspect only those slides.",
+        "Render a contact sheet (up to 12 slides per image) of the whole deck. Use once near the end to check narrative/visual coherence across slides. Use inspect_slide separately to verify readability and fine clearance at full size.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
     {
@@ -569,7 +611,7 @@ function asOps(v: unknown): PatchOp[] {
 
 function visualBudget(p: ProjectState): string | null {
   const configured = Number(process.env.AGENT_MAX_VISUAL_REVIEWS);
-  const max = Number.isFinite(configured) && configured > 0 ? configured : 10;
+  const max = Number.isFinite(configured) && configured > 0 ? configured : 12;
   const used = p.session.visualReviews ?? 0;
   if (used >= max) {
     return `Visual review budget reached (${max} this run). Use the existing screenshots and checker facts, or finish and summarize.`;
@@ -746,6 +788,29 @@ export async function executeTool(
 
       case "read_deck":
         return { ok: true, summary: JSON.stringify(deckSummary(p)) };
+
+      case "read_deck_design":
+        return { ok: true, summary: JSON.stringify({
+          guidelines: readDesignGuidelines().markdown,
+          projectDesign: readProjectDesign(p),
+          theme: deckTheme(p.manifest),
+        }) };
+
+      case "set_project_design": {
+        if (typeof args.markdown !== "string" || !args.markdown.trim()) {
+          return { ok: false, summary: "BAD_ARGS: write a project design brief in Markdown." };
+        }
+        const saved = saveProjectDesign(p, args.markdown, args.revision);
+        return { ok: true, summary: JSON.stringify({ file: PROJECT_DESIGN_FILE, revision: saved.revision }) };
+      }
+
+      case "set_deck_theme": {
+        const r = trySetTheme(p, args.theme, "agent");
+        await emit({ type: "diagnostics", items: r.diags });
+        if (!r.ok) return { ok: false, summary: `REJECTED:\n${errorsJson(r.diags)}` };
+        await emit({ type: "patch_applied", scope: "deck", ops: [{ op: "add", path: "/theme", value: args.theme }], actor: "agent" });
+        return { ok: true, summary: `SET theme ${deckTheme(p.manifest).name}.${diagNote(r.diags)}` };
+      }
 
       case "read_slide": {
         const r = resolveSlide(p, asRef(args.slide));
@@ -1184,11 +1249,15 @@ export async function executeTool(
             assets: p.assets,
           });
           const image = storeVisual(p, capture, `Slide ${target.index + 1}: ${target.slide.name ?? target.slide.id}`);
+          const findings = capture.findings ?? [];
+          const layoutSummary = findings.length
+            ? `Rendered layout findings (${findings.length}): ${findings.slice(0, 8).join("; ")}. `
+            : "Rendered checks found no text overflow or native sequence participant clearance issues. ";
           return {
             ok: true,
             summary:
               `Screenshot attached for pg${target.index + 1} (${target.slide.id}) at ${capture.width}×${capture.height}. ` +
-              `${checkerSummary(p, target.index)} Use the image to judge composition, hierarchy, spacing, contrast and crop. ` +
+              `${checkerSummary(p, target.index)} ${layoutSummary}Check the image for visual rhythm, contrast, clipping and label clearance. ` +
               `Patch if needed; re-inspect only after a meaningful visual change.`,
             images: [image],
           };
@@ -1214,8 +1283,8 @@ export async function executeTool(
             ok: true,
             summary:
               `Contact sheet attached: ${images.length} image(s) covering ${slides.length} slide(s). ` +
-              `${checkerSummary(p)} Use it to check visual rhythm, margin consistency, title hierarchy and overall coherence. ` +
-              `Inspect individual slides only where the contact sheet shows a problem.`,
+              `${checkerSummary(p)} Use it to check visual rhythm, margin consistency and overall coherence. ` +
+              `Use inspect_slide to review new and visually changed slides at full size, including slides that look clear in this overview.`,
             images,
           };
         } catch (e) {

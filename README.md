@@ -79,7 +79,7 @@ the independent reviewer. Codex mode declines tools listed in
   optional tool approvals, and a separate read-only reviewer pass.
 - Budgets are per user message: `AGENT_MAX_ITER` (100),
   `AGENT_MAX_TOOL_CALLS` (320), `AGENT_MAX_WALL_MS` (20 min), and
-  `AGENT_MAX_VISUAL_REVIEWS` (10).
+  `AGENT_MAX_VISUAL_REVIEWS` (12).
 - The last two rounds are reserved for a tool-free summary.
 - Repeated identical tool calls are stopped; empty turns are retried; truncated
   output continues with a smaller step; incomplete decks are nudged back into
@@ -134,6 +134,17 @@ same files.
 To add a family, add WOFF2 files under `apps/web/public/fonts/deck/`, add
 `@font-face` blocks to `apps/web/public/fonts/fonts.css`, and add it to
 `packages/fonts/src/catalog.ts`.
+
+## Presentation design
+
+- Open **Deck theme → Design guidelines** to edit reusable direction for the agent.
+- Open **Deck theme → Project design** to read or edit the design brief the agent
+  writes for a new deck or full restyle. The brief travels with the project as
+  `carpenter.design.md`. The active palette and fonts live in `deck.json`.
+- The agent can review full-size slide renders and a whole-deck contact sheet.
+  Full-size review includes measured text overflow and native sequence label clearance.
+
+[Design research, OAuth review and follow-through](docs/internal/presentation-design-follow-up.md)
 
 ## Slide features
 
