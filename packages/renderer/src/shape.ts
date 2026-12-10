@@ -81,6 +81,13 @@ export function renderShape(el: ShapeElement, theme: Theme, markerId: string): s
     case "curve":
       body = `<path d="M0,0 C${w * 0.35},0 ${w * 0.65},${h} ${w},${h}" ${common}${markerStart}${markerEnd}/>`;
       break;
+    case "path": {
+      const path = el.paths?.map(({ points, closed }) =>
+        points.map((point, i) => `${i ? "L" : "M"}${(point.x * w).toFixed(3)},${(point.y * h).toFixed(3)}`).join("") + (closed ? "Z" : ""),
+      ).join("") ?? "";
+      body = `<path d="${path}" ${common} stroke-linejoin="round"/>`;
+      break;
+    }
     case "polyline":
     case "scribble": {
       const pts = el.points && el.points.length >= 2 ? el.points : [{ x: 0, y: 0 }, { x: 1, y: 1 }];

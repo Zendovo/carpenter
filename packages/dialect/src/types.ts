@@ -118,6 +118,7 @@ export interface ImageElement {
   box: Box;
   src: string;
   fit?: "fill" | "contain" | "cover";
+  mask?: GeometryMask;
   alt?: string;
   ext?: Record<string, unknown>;
 }
@@ -137,12 +138,20 @@ export type ShapeKind =
   | "elbow"
   | "curve"
   | "polyline"
-  | "scribble";
+  | "scribble"
+  | "path";
 
 export interface Point {
   /** Normalised to the shape box: 0..1. */
   x: number;
   y: number;
+}
+
+export type GeometryMask = { kind: "ellipse" | "diamond" } | { kind: "polygon"; points: Point[] };
+
+export interface VectorPath {
+  points: Point[];
+  closed?: boolean;
 }
 
 export interface ShapeStroke {
@@ -163,6 +172,9 @@ export interface ShapeElement {
   arrow?: "end" | "start" | "both";
   /** Polyline/scribble points, normalised to the box. */
   points?: Point[];
+  paths?: VectorPath[];
+  /** Apply an opaque silhouette to a filled preset. */
+  mask?: GeometryMask;
   flipH?: boolean;
   flipV?: boolean;
   alt?: string;
@@ -319,7 +331,48 @@ export interface TimelineElement {
   ext?: Record<string, unknown>;
 }
 
-export type DiagramElement = SequenceDiagramElement | FlowchartElement | TimelineElement;
+export interface GeoCoordinate {
+  longitude: number;
+  latitude: number;
+}
+
+export interface MapBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+export type MapRegion = "world" | "us" | "northAmerica" | "japac" | "pins" | { bounds: MapBounds } | { country: string };
+export type MapProjection = "equalEarth" | "mercator" | "equirectangular" | "orthographic";
+
+export interface MapSpec {
+  region?: MapRegion;
+  projection?: MapProjection;
+  /** Optional center for a world view. Latitude affects the globe projection. */
+  center?: GeoCoordinate;
+  style?: "political" | "land" | "elevation" | "heat";
+  borders?: boolean;
+  landColor?: ColorRef;
+  waterColor?: ColorRef | "none";
+  borderColor?: ColorRef;
+  pinColor?: ColorRef;
+  pins?: (GeoCoordinate & { label?: string })[];
+  heat?: { points: (GeoCoordinate & { weight?: number })[]; radius?: number; landOnly?: boolean };
+}
+
+export interface MapElement {
+  id: string;
+  type: "map";
+  role?: string;
+  box: Box;
+  map: MapSpec;
+  mask?: GeometryMask;
+  alt?: string;
+  ext?: Record<string, unknown>;
+}
+
+export type DiagramElement = SequenceDiagramElement | FlowchartElement | TimelineElement | MapElement;
 
 export type LayoutAlignment = "start" | "center" | "end" | "stretch";
 

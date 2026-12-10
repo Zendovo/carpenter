@@ -17,9 +17,11 @@ import {
   findSlot,
   furnitureElements,
   isDiagram,
+  maskRing,
   resolveColor,
   resolveComposition,
   resolveDiagram,
+  resolveMaskedShape,
   slideLayout,
   type TextElement,
 } from "@carpenter/dialect";
@@ -30,7 +32,7 @@ import { renderTable } from "./table.js";
 
 const ALIGN: Record<string, string> = { left: "left", center: "center", right: "right", justify: "justify" };
 const VALIGN: Record<string, string> = { top: "flex-start", middle: "center", bottom: "flex-end" };
-const DIAGRAM_LABEL = { sequenceDiagram: "Sequence diagram", flowchart: "Flowchart", timeline: "Timeline" };
+const DIAGRAM_LABEL = { sequenceDiagram: "Sequence diagram", flowchart: "Flowchart", timeline: "Timeline", map: "Map" };
 
 function runHtml(r: Run, slot: SlotStyle | undefined, theme: Theme): string {
   const size = r.size ?? slot?.size;
@@ -134,7 +136,8 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
     const cls = part ? "" : "el ";
 
     if (el.type === "image") {
-      return `<div class="${cls.trim()}" ${attrs} style="${pos}"><img src="${esc(resolve(el.src))}" alt="${esc(el.alt ?? "")}" style="width:100%;height:100%;object-fit:${el.fit ?? "fill"}"></div>`;
+      const mask = el.mask ? `;clip-path:polygon(${maskRing(el.mask).map(([x, y]) => `${x * 100}% ${y * 100}%`).join(",")})` : "";
+      return `<div class="${cls.trim()}" ${attrs} style="${pos}"><img src="${esc(resolve(el.src))}" alt="${esc(el.alt ?? "")}" style="width:100%;height:100%;object-fit:${el.fit ?? "fill"}${mask}"></div>`;
     }
     if (el.type === "chart") {
       return `<div class="${cls.trim()}" ${attrs} style="${pos}"><div class="chartwrap">${renderChart(
@@ -144,7 +147,8 @@ export function renderSlide(slide: Slide, slideIdx: number, opts: RenderOpts = {
       )}</div></div>`;
     }
     if (el.type === "shape") {
-      return `<div class="${cls}el-shape" ${attrs} style="${pos}">${renderShape(el, theme, markerId)}</div>`;
+      const parts = resolveMaskedShape(el).map((shape) => renderShape(shape, theme, markerId)).join("");
+      return `<div class="${cls}el-shape" ${attrs} style="${pos}${el.mask ? ";display:grid" : ""}">${parts}</div>`;
     }
     if (el.type === "table") {
       return `<div class="${cls}el-table" ${attrs} style="${pos}">${renderTable(el, theme)}</div>`;
@@ -207,7 +211,7 @@ export const stageCss = `
 .bl{padding-left:24px}
 .chartwrap{width:100%;height:100%}
 .chartwrap svg{display:block;width:100%;height:100%}
-.el-shape svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.el-shape svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none;grid-area:1/1}
 .furniture{position:absolute;pointer-events:none;z-index:2}
 `;
 

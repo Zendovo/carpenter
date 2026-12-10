@@ -2,7 +2,7 @@ import type { Slide } from "@carpenter/dialect";
 import type { ToolCall } from "../provider.js";
 import type { TraceEvent } from "./assess.js";
 
-const MUTATIONS = new Set(["patch_slide", "add_slide", "delete_slide", "reorder_slides", "set_bg", "set_furniture", "add_chart", "add_table", "add_shape", "add_sequence_diagram", "add_flowchart", "add_composition", "add_timeline", "set_transition"]);
+const MUTATIONS = new Set(["patch_slide", "add_slide", "delete_slide", "reorder_slides", "set_bg", "set_furniture", "add_chart", "add_table", "add_shape", "add_sequence_diagram", "add_flowchart", "add_composition", "add_timeline", "add_map", "set_transition"]);
 
 /** Inspection means successful screenshot evidence, never the final prose claim. */
 export function verification(events: TraceEvent[], slides: Slide[], requiredIds = slides.map((s) => s.id)) {

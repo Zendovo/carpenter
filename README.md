@@ -181,6 +181,25 @@ PowerPoint receives the resolved contents as individual editable objects.
 When moving a flowchart node in PowerPoint, adjust its connector segments as
 needed. [Dialect examples](spec/dialect.md#48-sequence-diagram-flowchart-and-timeline)
 
+## Geographic maps
+
+Ask the agent to show locations on a map, or add a `map` element directly.
+For example, ask for a JAPAC map with Tokyo, Singapore, and Auckland, then
+ask for a borderless Equal Earth view of the same pins. The agent can look up
+city coordinates offline and ask for a country or state when names are ambiguous.
+For an address or a site outside the city catalog, supply verified coordinates.
+
+Maps support world, contiguous US, North America, JAPAC, country-only and
+custom-bound views, and automatic fitting around supplied data. Choose Equal
+Earth, equirectangular, Mercator, or a centered orthographic globe. Borders,
+colors, coarse elevation bands, and relative heat contours are independent
+styling choices. Use an ellipse, diamond, or polygon mask on a map, picture,
+or filled shape to reveal the layers below outside the silhouette.
+
+HTML and PowerPoint share the geometry. The exported map consists of editable
+vector shapes and labels. Region, projection, and data edits take place in
+Carpenter. [Map authoring and data sources](spec/dialect.md#410-geographic-map)
+
 ## Images and SVG
 
 Raster images are PNG, JPEG, and GIF. SVG uploads are sanitized and rasterized

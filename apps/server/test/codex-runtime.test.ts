@@ -7,6 +7,7 @@ import { CODEX_MODEL } from "@carpenter/dialect";
 import { chatRoutes } from "../src/routes/chat.js";
 import { projectRoutes } from "../src/routes/projects.js";
 import { readProject, readProjectSession } from "../src/state/persist.js";
+import { readProjectDesign } from "../src/state/deck-design.js";
 import { createProject } from "../src/state/store.js";
 
 test("Codex chat streams deck edits, enforces tool approval settings and resumes its thread", async (t) => {
@@ -48,6 +49,8 @@ lines.on("line", (line) => {
   if (method === "thread/start") {
     assert.equal(params.model, "default-test-model");
     assert.ok(params.dynamicTools.some((tool) => tool.name === "add_slide"));
+    assert.ok(params.dynamicTools.some((tool) => tool.name === "set_project_design"));
+    assert.match(params.baseInstructions, /read_deck_design/);
     reply({ thread: { id: threadId } });
   }
   if (method === "thread/resume") {
@@ -67,7 +70,16 @@ lines.on("line", (line) => {
     } else if (params.input.at(-1).text.includes("Second chat.")) {
       assert.equal(params.input.length, 1);
       setTimeout(() => done("An independent answer."), 150);
-    } else tool("add", "add_slide", { layout: "title", title: "Via Codex" });
+    } else tool("design-read", "read_deck_design", {});
+  }
+  if (id === "design-read" && result) {
+    const design = JSON.parse(result.contentItems[0].text);
+    assert.match(design.guidelines, /one primary accent/);
+    tool("design-write", "set_project_design", { markdown: "# Codex deck design", revision: design.projectDesign.revision });
+  }
+  if (id === "design-write" && result) {
+    assert.equal(result.success, true);
+    tool("add", "add_slide", { layout: "title", title: "Via Codex" });
   }
   if (id === "add" && result) {
     assert.equal(result.success, true);
@@ -103,6 +115,7 @@ lines.on("line", (line) => {
   const first = await send("Add a slide.");
   assert.match(first, /event: patch_applied/);
   assert.match(first, /Added one slide/);
+  assert.equal(readProjectDesign(p).markdown, "# Codex deck design");
   assert.equal(p.manifest.slides.length, 2);
   assert.match(JSON.stringify(p.manifest.slides[1]), /Via Codex/);
   const firstThread = readProject(p.id).codexThread?.id;

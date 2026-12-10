@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
@@ -189,6 +190,7 @@ export async function runCodexTurn(p: ProjectState, emit: Emit): Promise<{ statu
   const last = messages.at(-1);
   if (last?.role !== "user") throw new Error("A user message is required to start a Codex turn.");
   const tools = toolSpecs();
+  const toolSignature = createHash("sha256").update(JSON.stringify(tools)).digest("hex");
   const approvalTools = new Set((process.env.AGENT_APPROVAL_TOOLS ?? "").split(",").map((name) => name.trim()));
   const instructions = systemPrompt() + "\n\nUse only the Carpenter tools provided for this turn. " +
     "If a requested action is unavailable, explain what you could do with the tools provided.";
@@ -216,7 +218,8 @@ export async function runCodexTurn(p: ProjectState, emit: Emit): Promise<{ statu
     const prior = p.session.codexThread;
     let threadId: string | undefined;
     let historyStart = 0;
-    if (prior && prior.messageCount < submitted) {
+    // Dynamic tool definitions are registered when the remote thread is created.
+    if (prior?.toolSignature === toolSignature && prior.messageCount < submitted) {
       const resumed = await connection.request<{ thread: { id: string } }>("thread/resume", {
         ...threadOptions, model, threadId: prior.id, excludeTurns: true,
       }).catch(() => undefined);
@@ -303,7 +306,7 @@ export async function runCodexTurn(p: ProjectState, emit: Emit): Promise<{ statu
     const answer = answers.join("\n\n");
     const savedMessages = messages.slice();
     if (answer) savedMessages.splice(submitted, 0, { role: "assistant", content: answer });
-    const codexThread = { id: threadId, messageCount: submitted + Number(Boolean(answer)) };
+    const codexThread = { id: threadId, messageCount: submitted + Number(Boolean(answer)), toolSignature };
     saveProjectSession(p, { ...p.session, messages: savedMessages, codexThread, inFlight: false });
     p.session.messages = savedMessages;
     p.session.codexThread = codexThread;

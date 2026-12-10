@@ -320,6 +320,66 @@ compositions. Each child's ID is unique across the deck. Slide placeholder
 slots are available on top-level elements. `add_composition` takes the outer
 box, layout, children, and optional styling.
 
+### 4.10 Geographic map
+
+```json
+{
+  "id": "s1.locations", "type": "map",
+  "box": {"x": 100, "y": 145, "w": 1080, "h": 500},
+  "map": {
+    "region": "japac", "projection": "equalEarth", "style": "land",
+    "pins": [{"longitude": 139.74946, "latitude": 35.68696, "label": "Tokyo"}]
+  }
+}
+```
+
+- `region` accepts `world`, `us` (contiguous states), `northAmerica`, `japac`,
+  `pins` (fit to pins and heat points), `{country}` (Natural Earth name or numeric
+  ISO code), or `{bounds:{west,south,east,north}}`. West greater than east means
+  the bounds cross the antimeridian. Use the country view when only that country's
+  land should appear. The coastline allowance keeps nearby harbor pins visible
+  at their supplied coordinates on generalized country outlines.
+- `projection` accepts `equalEarth`, `equirectangular`, `mercator`, and
+  `orthographic`. The world defaults to Equal Earth and regional views default to
+  equirectangular. An optional `center:{longitude,latitude}` sets the world view's
+  center meridian and, for the globe, its center latitude. Mercator is limited to
+  approximately ±85.05° latitude. The checker warns when the view hides a pin or
+  overlapping labels leave too little room to display all of them.
+- `style` accepts `political`, `land`, `elevation`, or `heat`. `borders` overrides
+  the default country border visibility. Optional `landColor`, `waterColor`,
+  `borderColor`, and `pinColor` accept theme slots or hex colors. `waterColor:"none"`
+  reveals underlying artwork. Heat takes `heat:{points:[{longitude,latitude,weight?}],radius?,landOnly?}`.
+  The radius is in slide pixels and the bands express relative density within
+  this view. Elevation is presentation-scale relief from a smoothed 1° grid.
+- `add_map` takes the map spec and optionally a slide box and mask. Use
+  `lookup_map_location` with a city and optional country or administrative region
+  to find representative coordinates and disambiguate names. Supplied decimal
+  degrees remain unchanged across projection and region edits.
+
+#### Reusable silhouette masks
+
+Images, maps, and filled shape presets accept `mask: {kind:"ellipse"}`,
+`{kind:"diamond"}`, or `{kind:"polygon",points:[{x,y},...]}`. Points are normalized
+to the element box. The polygon closes implicitly and must be simple. The covered
+region reveals the masked element, while the outside shows the layers below.
+Use these as hard-edged masks on the individual elements of a composition.
+PowerPoint exports clipped vectors and uses native picture geometry for masked
+images. Arbitrary group masks and graduated opacity are outside this geometry model.
+
+#### Map data
+
+- Coastlines and national boundaries use [World Atlas 2.0.2](https://github.com/topojson/world-atlas),
+  which packages Natural Earth 1:50m data. The boundaries reflect that dataset's
+  depiction, and the geometry is generalized for slide-scale use.
+- The local place index keeps the names, administrative areas, country codes, and
+  representative coordinates from [Natural Earth populated places 5.1.2](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_10m_populated_places_simple.geojson).
+  Its source SHA-256 is `fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f`.
+- Relief uses the [GMT 1° Earth Relief grid](https://www.generic-mapping-tools.org/remote-datasets/earth-relief.html),
+  derived from [SRTM15+](https://doi.org/10.1029/2019EA000658). The bundled values are
+  little-endian signed 16-bit meters, in 181 rows from latitude −90° through 90°
+  and 361 columns from longitude −180° through 180°. The input grid SHA-256 is
+  `f7d59d629e66b28bc82db4f282d4414b58c728acf17b04ad2f419b1ea0a258d1`.
+
 ## 5. Rendering contract
 
 The renderer is a **pure function of the IR**: same IR + loaded fonts ⇒ same pixels.

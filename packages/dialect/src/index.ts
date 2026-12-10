@@ -8,6 +8,8 @@ export * from "./flowchart.js";
 export * from "./diagram.js";
 export * from "./composition.js";
 export * from "./timeline.js";
+export * from "./map.js";
+export * from "./mask.js";
 export * from "./check.js";
 export * from "./patch.js";
 export * from "./fix.js";

@@ -173,3 +173,35 @@ test("agent loop: read-only instructions do not trigger the mutation nudge", asy
   assert.equal(calls, 1);
   assert.equal(events.filter((e) => e.type === "notice").length, 0);
 });
+
+test("agent loop distinguishes rejected inspection images from measured diagnostics", async () => {
+  const { driveLoop } = await import("../src/agent/loop.js");
+  const p = store.createProject("Inspect this deck");
+  p.session.messages.push({ role: "user", content: "Inspect slide 1." });
+  let calls = 0;
+  await driveLoop({
+    p,
+    emit() {},
+    provider: {
+      async complete(messages) {
+        if (++calls === 1) return { toolCalls: [{ id: "inspect", name: "inspect_slide", args: { slide: 1 } }] };
+        if (calls === 2) {
+          assert.equal(messages.at(-1)?.images?.length, 1);
+          throw new Error("image inputs unsupported");
+        }
+        assert.equal(messages.some((message) => message.images?.length), false);
+        assert.match(messages.at(-1)!.content, /images as visually unverified/);
+        assert.match(messages.find((message) => message.role === "tool")!.content, /Rendered layout findings/);
+        return { text: "The rendered measurement shows overflow. Visual review is unverified." };
+      },
+    },
+    async execute() {
+      return {
+        ok: true,
+        summary: "Rendered layout findings: title overflows.",
+        images: [{ mime: "image/png", data: "test", url: "/visual.png", width: 1280, height: 720 }],
+      };
+    },
+  });
+  assert.equal(calls, 3);
+});

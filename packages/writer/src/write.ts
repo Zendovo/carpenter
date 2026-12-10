@@ -6,8 +6,10 @@ import {
   furnitureElements,
   isDarkColor,
   isDiagram,
+  pictureMaskPaths,
   resolveComposition,
   resolveDiagram,
+  resolveMaskedShape,
   type ChartElement,
   type DeckBundle,
   type Element,
@@ -25,7 +27,7 @@ import {
 import { zipSync, type Zippable } from "fflate";
 import { emu, cpt, esc, hex, imageSize, rel, relsXml, RT, NS } from "./xml.js";
 import { chartRels, chartWorkbook, chartXml, graphicFrameXml } from "./chart.js";
-import { shapeXml } from "./shape.js";
+import { pathGeometryXml, shapeXml } from "./shape.js";
 import { tableXml } from "./table.js";
 import {
   fillXml,
@@ -142,11 +144,14 @@ function picXml(el: ImageElement, id: number, rId: string, asset: Asset, slot?: 
   const ph = slot
     ? `<p:ph type="pic"${slot.idx !== undefined ? ` idx="${slot.idx}"` : ""}/>`
     : "";
+  const mask = el.mask && pictureMaskPaths(el.mask, el.box, box);
+  if (mask && !mask.length) return "";
+  const geometry = mask ? pathGeometryXml(mask, box) : `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
   return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id - 1}"${el.alt ? ` descr="${esc(el.alt)}"` : ""}/>` +
     `<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr>${ph}</p:nvPr></p:nvPicPr>` +
     `<p:blipFill><a:blip r:embed="${rId}"/>${srcRect}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
     `<p:spPr><a:xfrm><a:off x="${emu(box.x)}" y="${emu(box.y)}"/><a:ext cx="${emu(box.w)}" cy="${emu(box.h)}"/></a:xfrm>` +
-    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+    `${geometry}</p:spPr></p:pic>`;
 }
 
 function bgXml(bg: EffectiveBackground, rId: string | null, asset: Asset | null, theme: Theme): string {
@@ -260,7 +265,7 @@ export function writeDeck(bundle: DeckBundle, assets: Map<string, Asset>): Uint8
         chartParts.push({ el, index, dark: chartDark, bg: chartBg });
         return graphicFrameXml(el, shapeId++, rId, slotFor(el.slot));
       }
-      if (el.type === "shape") return shapeXml(el, shapeId++, theme);
+      if (el.type === "shape") return resolveMaskedShape(el).map((shape) => shapeXml(shape, shapeId++, theme)).join("");
       if (el.type === "table") return tableXml(el, shapeId++, theme);
       if (el.type === "composition") {
         const composition = resolveComposition(el);

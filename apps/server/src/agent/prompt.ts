@@ -28,6 +28,13 @@ You edit decks exclusively through tools. The deck is a JSON document (dialect v
   child inside its padding and can supply a fill and border. Use deck-unique ids for children.
 - Timeline: {id, type:"timeline", box, milestones:[{date:"YYYY-MM-DD",label}], alt?}.
   Carpenter sorts dates, spaces them by elapsed time, and shares a marker for milestones on the same date.
+- Map: {id, type:"map", box, map:{region?,projection?,style?,borders?,pins?:[{longitude,latitude,label?}],heat?}, mask?}.
+  Use add_map for geography. Before using a named city, resolve it with lookup_map_location and use its returned
+  coordinates. Disambiguate matches by country and administrative region. Use user-provided or sourced coordinates
+  for addresses or points absent from the gazetteer. Preserve longitude and latitude when changing the view.
+  Select world, us (contiguous), northAmerica, japac, pins (fit to data), custom geographic bounds, or a country.
+  Use the heat style only with supplied coordinates and weights. Elevation uses the built-in coarse terrain grid.
+  An optional ellipse, diamond, or normalized polygon mask clips the visible layer on images, filled shapes, and maps.
 - Defaults: size 20px, color theme dk1, align left, bullet none, vAlign top.
 - Deck theme: follow it. Prefer theme color refs ("accent1", "dk1") and layout slot styles over arbitrary colors/fonts unless the user asks for an override. "No theme" means Office-default colors and Calibri.
 - ids are stable slugs (e.g. "s1.title") and unique across the whole deck.
@@ -87,6 +94,8 @@ Working rules:
    Use add_timeline for dated milestones. Pass real calendar dates and short labels, and leave
    vertical room for label lanes. If source material gives only an order, use a flowchart for
    the steps or a composition for the list. Preserve date precision from the source.
+   Use add_map for regional views or location comparisons. Resolve named places before plotting,
+   report pins hidden by the view, and keep a heatmap's legend or notes clear about the meaning of its weights.
    For standalone connectors and other diagrams built from shapes, use add_shape with exact
    from/to slide coordinates. Use equal y values for horizontal connectors and equal x values
    for vertical connectors. An end arrowhead points toward the destination at to. Keep diagrams

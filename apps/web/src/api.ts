@@ -389,15 +389,25 @@ async function projectFetch(url: string, init?: RequestInit): Promise<Response> 
   return session.ok ? fetch(url, init) : response;
 }
 
-async function projectRequest<T>(path: string, body?: unknown): Promise<T> {
+async function projectRequest<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
   const res = await projectFetch(`/api${path}`, body === undefined ? undefined : {
-    method: "POST",
+    method,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   const result = await res.json();
   if (!res.ok) throw new Error(result?.error ?? `Request failed (${res.status}).`);
   return result as T;
+}
+
+export interface DesignDocument {
+  markdown: string;
+  revision: string | null;
+}
+
+export function deckDesignRequest(projectId?: string, edit?: DesignDocument): Promise<DesignDocument> {
+  const path = projectId ? `/projects/${encodeURIComponent(projectId)}/design` : "/settings/design-guidelines";
+  return projectRequest<DesignDocument>(path, edit, "PUT");
 }
 
 export const connectProjectSession = () => projectRequest<{ launchProjectId?: string }>("/session");

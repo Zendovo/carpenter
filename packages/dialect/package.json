@@ -4,6 +4,16 @@
   "type": "module",
   "main": "./src/index.ts",
   "dependencies": {
-    "ajv": "^8.17.0"
+    "ajv": "^8.17.0",
+    "d3-contour": "^4.0.3",
+    "d3-geo": "^3.1.2",
+    "polygon-clipping": "^0.15.7",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/d3-contour": "^3.0.6",
+    "@types/d3-geo": "^3.1.1",
+    "@types/topojson-client": "^3.1.5"
   }
 }

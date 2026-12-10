@@ -56,6 +56,7 @@ const MUTATION_TOOLS = new Set([
   "add_flowchart",
   "add_composition",
   "add_timeline",
+  "add_map",
   "set_transition",
 ]);
 

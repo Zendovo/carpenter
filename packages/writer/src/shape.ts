@@ -1,4 +1,4 @@
-import type { ShapeElement, Theme } from "@carpenter/dialect";
+import type { Box, ShapeElement, Theme, VectorPath } from "@carpenter/dialect";
 import { isConnectorShape, shapeGeometryKind } from "@carpenter/dialect";
 import { emu, esc } from "./xml.js";
 import { fillXml } from "./theme-build.js";
@@ -45,18 +45,15 @@ function xfrm(el: ShapeElement): string {
     `<a:ext cx="${width}" cy="${height}"/></a:xfrm>`;
 }
 
-function customGeom(el: ShapeElement): string {
-  const pts = el.points && el.points.length >= 2 ? el.points : [{ x: 0, y: 0 }, { x: 1, y: 1 }];
-  const w = Math.max(1, emu(el.box.w));
-  const h = Math.max(1, emu(el.box.h));
-  const commands = pts
-    .map((p, i) => {
+export function pathGeometryXml(paths: VectorPath[], box: Box): string {
+  const w = Math.max(1, emu(box.w));
+  const h = Math.max(1, emu(box.h));
+  const commands = paths.map(({ points, closed }) => points.map((p, i) => {
       const x = Math.round(p.x * w);
       const y = Math.round(p.y * h);
       const tag = i === 0 ? "moveTo" : "lnTo";
       return `<a:${tag}><a:pt x="${x}" y="${y}"/></a:${tag}>`;
-    })
-    .join("");
+    }).join("") + (closed ? "<a:close/>" : "")).join("");
   return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>` +
     `<a:rect l="l" t="t" r="r" b="b"/>` +
     `<a:pathLst><a:path w="${w}" h="${h}">${commands}</a:path></a:pathLst></a:custGeom>`;
@@ -79,9 +76,11 @@ function prstGeom(el: ShapeElement): string {
 export function shapeXml(el: ShapeElement, id: number, theme: Theme): string {
   const name = esc(el.alt ?? `${el.shape} ${id - 1}`);
 
-  if (FREEHAND.has(el.shape)) {
+  if (FREEHAND.has(el.shape) || el.shape === "path") {
+    const points = el.points && el.points.length >= 2 ? el.points : [{ x: 0, y: 0 }, { x: 1, y: 1 }];
+    const paths = el.shape === "path" ? el.paths ?? [] : [{ points }];
     return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
-      `<p:spPr>${xfrm(el)}${customGeom(el)}${fillBlock(el, theme)}${lineXml(el, theme)}</p:spPr></p:sp>`;
+      `<p:spPr>${xfrm(el)}${pathGeometryXml(paths, el.box)}${fillBlock(el, theme)}${lineXml(el, theme)}</p:spPr></p:sp>`;
   }
 
   if (isConnectorShape(el.shape)) {

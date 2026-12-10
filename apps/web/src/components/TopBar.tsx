@@ -3,6 +3,7 @@ import { THEME_PRESETS } from "@carpenter/dialect";
 import { FONT_OPTIONS, fontOption } from "@carpenter/fonts";
 import { applyFonts, applyTheme, downloadDeck, redoDeck, renameProject, undoDeck } from "../actions.js";
 import { useStore } from "../state/store.js";
+import DeckDesignDialog from "./DeckDesignDialog.js";
 import FurnitureDialog from "./FurnitureDialog.js";
 
 export default function TopBar({ onProjects, onImport, onCopy }: {
@@ -11,6 +12,7 @@ export default function TopBar({ onProjects, onImport, onCopy }: {
   onCopy: () => void;
 }) {
   const title = useStore((s) => s.manifest?.title ?? "Untitled deck");
+  const projectId = useStore((s) => s.projectId);
   const folder = useStore((s) => s.projectFolder);
   const saveError = useStore((s) => s.saveError ?? s.saveRequestError);
   const pendingSaves = useStore((s) => s.pendingSaves);
@@ -30,6 +32,7 @@ export default function TopBar({ onProjects, onImport, onCopy }: {
   const minorOption = fontOption(themeForTypography.fonts.minor);
   const [busy, setBusy] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
+  const [designOpen, setDesignOpen] = useState<"guidelines" | "project" | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [furnitureOpen, setFurnitureOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -198,6 +201,16 @@ export default function TopBar({ onProjects, onImport, onCopy }: {
             <div className="menu-scrim" onClick={() => setThemeOpen(false)} />
             <div className="thememenu">
               <div className="menuhead">Deck theme</div>
+              <div className="design-menu-actions">
+                <button type="button" className="btn ghost sm" onClick={() => {
+                  setThemeOpen(false);
+                  setDesignOpen("guidelines");
+                }}>Design guidelines</button>
+                <button type="button" className="btn ghost sm" disabled={!projectId} onClick={() => {
+                  setThemeOpen(false);
+                  setDesignOpen("project");
+                }}>Project design</button>
+              </div>
               {currentThemeObj && !THEME_PRESETS.some((t) => t.name === currentTheme) ? (
                 <div className="themecurrent">
                   <span className="swatches">
@@ -283,6 +296,11 @@ export default function TopBar({ onProjects, onImport, onCopy }: {
           </>
         ) : null}
       </div>
+      {designOpen && <DeckDesignDialog
+        projectId={designOpen === "project" ? projectId ?? undefined : undefined}
+        editingLocked={designOpen === "project" && chatBusy}
+        onClose={() => setDesignOpen(null)}
+      />}
       {furnitureOpen ? <FurnitureDialog onClose={() => setFurnitureOpen(false)} /> : null}
     </header>
   );

@@ -94,6 +94,7 @@ export function previewOfElement(el: Element): string {
   if (el.type === "image") return (el.alt ?? el.src).slice(0, 80);
   if (el.type === "composition") return (el.alt ?? `${el.layout.kind} (${el.children.length} elements)`).slice(0, 80);
   if (el.type === "timeline") return (el.alt ?? el.milestones.map(({ label }) => label).join(" · ")).slice(0, 80);
+  if (el.type === "map") return (el.alt ?? el.map.pins?.map(({ label }) => label ?? "").filter(Boolean).join(" · ") ?? "Map").slice(0, 80);
   if (el.type === "flowchart") {
     return (el.alt ?? el.flowchart.nodes.map((node) => node.label).join(" · ")).slice(0, 80);
   }

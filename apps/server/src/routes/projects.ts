@@ -25,6 +25,9 @@ import { defaultApiModel, getModelCatalog, invalidateModelCatalog } from "../age
 import { getCodexModelCatalog } from "../agent/codex.js";
 import { publicModelSettings, saveModelSettings } from "../state/model-settings.js";
 
+import {
+  MAX_DESIGN_BYTES, PROJECT_DESIGN_FILE, readDesignGuidelines, readProjectDesign, saveDesignGuidelines, saveProjectDesign,
+} from "../state/deck-design.js";
 import { readProjectPreview } from "../state/project-previews.js";
 
 export const projectRoutes = new Hono();
@@ -234,6 +237,28 @@ projectRoutes.post("/projects/:id/model", async (c) => {
   return c.json({ model: p.model });
 });
 
+type DesignEdit = { markdown?: unknown; revision?: unknown };
+
+projectRoutes.get("/settings/design-guidelines", (c) => c.json(readDesignGuidelines()));
+projectRoutes.put("/settings/design-guidelines", async (c) => {
+  const body = await c.req.json<DesignEdit>().catch(() => null);
+  return c.json(saveDesignGuidelines(body?.markdown, body?.revision));
+});
+
+projectRoutes.get("/projects/:id/design", (c) => {
+  const p = getProject(c.req.param("id"));
+  if (!p) return c.json({ error: "project not found" }, 404);
+  return c.json(readProjectDesign(p));
+});
+
+projectRoutes.put("/projects/:id/design", async (c) => {
+  const body = await c.req.json<DesignEdit>().catch(() => null);
+  const p = getProject(c.req.param("id"));
+  if (!p) return c.json({ error: "project not found" }, 404);
+  if (p.session.busy) return c.json({ error: "agent session busy" }, 429);
+  return c.json(saveProjectDesign(p, body?.markdown, body?.revision));
+});
+
 /** Change the deck theme. Slides referencing theme colors update automatically. */
 projectRoutes.post("/projects/:id/theme", async (c) => {
   const body = await c.req.json<{ theme?: unknown }>().catch(() => ({}) as { theme?: unknown });
@@ -355,7 +380,11 @@ projectRoutes.post("/projects/import", async (c) => {
     return c.json({ error: "imported deck failed the checker", diagnostics: errors }, 422);
   }
 
-  const p = adoptProject(manifest, assets, destination(form.destination, form.location));
+  const designFile = files.get(base + PROJECT_DESIGN_FILE);
+  if (designFile && designFile.size > MAX_DESIGN_BYTES) {
+    return c.json({ error: `${PROJECT_DESIGN_FILE} exceeds 8 KiB.` }, 422);
+  }
+  const p = adoptProject(manifest, assets, destination(form.destination, form.location), await designFile?.text());
   return c.json(projectPayload(p), 201);
 });
 

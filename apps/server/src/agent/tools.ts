@@ -12,6 +12,7 @@ import type {
   DeckFurniture,
   Diagnostic,
   FlowchartElement,
+  MapElement,
   PatchOp,
   SequenceDiagramElement,
   ShapeElement,
@@ -22,6 +23,7 @@ import type {
   Transition,
 } from "@carpenter/dialect";
 import { checkDeck, connectorGeometry, deckLayouts, elementsNear, findLayout, isConnectorShape, subschemaErrors, walkElements } from "@carpenter/dialect";
+import { lookupMapPlace } from "./map-places.js";
 import type { ProviderImage, ToolSpec } from "./provider.js";
 import {
   bundleOf,
@@ -349,6 +351,36 @@ export function toolSpecs(): ToolSpec[] {
       },
     },
     {
+      name: "lookup_map_location",
+      description: "Look up verified coordinates for a named city or town in the offline gazetteer. Supply a country code and administrative region for ambiguous names. Review all candidates before placing a pin.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "city or town name" },
+          country: { type: "string", description: "optional Natural Earth country name or two-letter country code" },
+          region: { type: "string", description: "optional state, province, or other first-level administrative area" },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "add_map",
+      description: "Add a geographic map with editable land, boundaries, overlays, and pins. Use lookup_map_location to resolve place names. Coordinates are decimal longitude and latitude, never slide pixels.",
+      parameters: {
+        type: "object",
+        properties: {
+          slide: slideRef,
+          box: { type: "object", description: "optional slide box {x,y,w,h} in pixels; defaults to 1080×500" },
+          map: {
+            type: "object",
+            description: "{region?: 'world'|'us'|'northAmerica'|'japac'|'pins'|{bounds:{west,south,east,north}}|{country}, projection?: 'equalEarth'|'mercator'|'equirectangular'|'orthographic', center?:{longitude,latitude}, style?: 'political'|'land'|'heat'|'elevation', borders?, landColor?, waterColor?, borderColor?, pinColor?, pins?:[{longitude,latitude,label?}], heat?:{points:[{longitude,latitude,weight?}],radius?,landOnly?}}",
+          },
+          mask: { type: "object", description: "optional silhouette {kind:'ellipse'|'diamond'} or {kind:'polygon', points:[{x,y}]} in 0..1 coordinates" },
+        },
+        required: ["slide", "map"],
+      },
+    },
+    {
       name: "add_shape",
       description:
         "Add a native shape or line/connector to a slide. Filled shapes use preset geometry; line/arrow/elbow/curve export as native PowerPoint connectors; polyline/scribble export as custom-geometry freeforms.",
@@ -364,6 +396,7 @@ export function toolSpecs(): ToolSpec[] {
           from: { type: "object", description: "connector start {x,y} in stage px; use with to in place of box and flips" },
           to: { type: "object", description: "connector end {x,y} in stage px; use with from" },
           fill: { type: "string", description: "theme color ref, #RRGGBB, or 'none'" },
+          mask: { type: "object", description: "for filled presets: {kind:'ellipse'|'diamond'} or {kind:'polygon', points:[{x,y}]} in 0..1 coordinates" },
           stroke: {
             type: "object",
             description: "{color: theme color ref or #RRGGBB, width: px, dash: 'solid'|'dash'|'dot'}",
@@ -992,6 +1025,36 @@ export async function executeTool(
         return { ok: true, summary: `ADDED timeline '${id}' to ${target.slide.id}.${diagNote(r.diags)}` };
       }
 
+      case "lookup_map_location": {
+        if (typeof args.name !== "string" || !args.name.trim()) return { ok: false, summary: "BAD_ARGS: provide a city or town name" };
+        const matches = lookupMapPlace(args.name, typeof args.country === "string" ? args.country : undefined,
+          typeof args.region === "string" ? args.region : undefined);
+        return { ok: matches.length > 0, summary: matches.length
+          ? JSON.stringify({ source: "Natural Earth populated places", matches: matches.slice(0, 12), total: matches.length })
+          : "No exact match in the offline gazetteer. Try the official name or supply verified coordinates." };
+      }
+
+      case "add_map": {
+        const target = resolveSlide(p, asRef(args.slide));
+        if (!target) return { ok: false, summary: `slide not found: ${JSON.stringify(args.slide)}` };
+        const used = elementIds(p);
+        let id = "map-1";
+        for (let n = 2; used.has(id); n++) id = `map-${n}`;
+        const el = {
+          id, type: "map", role: "diagram", map: args.map,
+          box: args.box ?? { x: 100, y: 145, w: 1080, h: 500 },
+          ...(args.mask !== undefined ? { mask: args.mask } : {}),
+        };
+        const errors = subschemaErrors("mapElement", el);
+        if (errors.length) return { ok: false, summary: `BAD_ARGS: ${errors.join("; ")}` };
+        const ops: PatchOp[] = [{ op: "add", path: "/elements/-", value: el as MapElement }];
+        const r = tryApplyPatch(p, target.slide.id, ops, "agent");
+        await emit({ type: "diagnostics", items: r.diags });
+        if (!r.ok) return { ok: false, summary: `REJECTED by checker — fix and retry:\n${errorsJson(r.diags)}` };
+        await emit({ type: "patch_applied", scope: "slide", slideId: target.slide.id, ops, actor: "agent" });
+        return { ok: true, summary: `ADDED map '${id}' to ${target.slide.id}.${diagNote(r.diags)}` };
+      }
+
       case "add_shape": {
         const target = resolveSlide(p, asRef(args.slide));
         if (!target) return { ok: false, summary: `slide not found: ${JSON.stringify(args.slide)}` };
@@ -1052,6 +1115,7 @@ export async function executeTool(
           ...(kind === "arrow" ? { arrow: "end" as const } : {}),
           ...(args.arrow ? { arrow: args.arrow as "end" | "start" | "both" } : {}),
           ...(points ? { points } : {}),
+          ...(args.mask !== undefined ? { mask: args.mask as ShapeElement["mask"] } : {}),
           alt: kind,
         };
         const ops: PatchOp[] = [{ op: "add", path: "/elements/-", value: el }];

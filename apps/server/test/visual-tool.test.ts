@@ -69,3 +69,29 @@ test("visual: markup is composited into a capture", async (t) => {
   assert.equal(capture.height, 720);
   assert.ok(capture.bytes.length > 1000);
 });
+
+test("visual tool measures text at presentation size and preserves a clear native sequence", async (t) => {
+  if (!findChrome()) {
+    t.skip("headless Chrome not available");
+    return;
+  }
+  const p = store.createProject("Client Credentials");
+  const slide = (p.manifest.slides as Slide[])[0]!;
+  slide.elements = [
+    {
+      id: "too-short", type: "text", box: { x: 60, y: 38, w: 900, h: 10 },
+      paragraphs: [{ runs: [{ text: "Client Credentials", size: 48 }] }],
+    },
+    {
+      id: "flow", type: "sequenceDiagram", box: { x: 80, y: 180, w: 1120, h: 350 },
+      sequence: {
+        participants: [{ id: "client", label: "Client" }, { id: "server", label: "Authorization server" }],
+        messages: [{ from: "client", to: "server", label: "Request access token" }],
+      },
+    },
+  ];
+  const result = await tools.executeTool("inspect_slide", { slide: 1 }, { p, emit: () => {} });
+  assert.equal(result.ok, true, result.summary);
+  assert.match(result.summary, /too-short: rendered text extends beyond its box/);
+  assert.doesNotMatch(result.summary, /flow\./);
+});

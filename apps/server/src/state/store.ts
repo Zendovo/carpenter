@@ -19,6 +19,7 @@ import {
 } from "./persist.js";
 import { containsFolder, removeProjectEntry } from "./project-deletion.js";
 import { forgetProjectPreview, invalidateProjectPreview, projectPreview } from "./project-previews.js";
+import { readProjectDesign, saveProjectDesign } from "./deck-design.js";
 import { chatView } from "./chats.js";
 import { ProjectFileError, projectPath } from "./project-files.js";
 
@@ -42,7 +43,7 @@ export interface SessionState {
   busy: boolean;
   /** Number of screenshot inspections used in the current run. */
   visualReviews?: number;
-  codexThread?: { id: string; messageCount: number };
+  codexThread?: { id: string; messageCount: number; toolSignature?: string };
 }
 
 /** Bytes stored server-side, addressed by the same deck-relative `src` used in slide JSON. */
@@ -171,6 +172,7 @@ function initializeProject(
   folder?: string,
   source?: ProjectState,
   useExistingFolder = false,
+  designMarkdown?: string,
 ): ProjectState {
   if (folder) {
     if (existsSync(projectsRoot()) && containsFolder(realpathSync(projectsRoot()), folder)) {
@@ -204,6 +206,7 @@ function initializeProject(
       }
       if (p.documents.size) saveDocumentIndex(p);
     }
+    if (designMarkdown !== undefined) saveProjectDesign(p, designMarkdown, null);
     saveProjectSettings(p);
     remember(p);
     writeDeckFile(p, p.manifest);
@@ -220,8 +223,10 @@ export function createProject(title = "Untitled deck", folder?: string, useExist
   return initializeProject(projectState(randomUUID(), seedDeck(title)), folder, undefined, useExistingFolder);
 }
 
-export function adoptProject(manifest: Deck, assets: Map<string, ProjectAsset>, folder?: string): ProjectState {
-  return initializeProject(projectState(randomUUID(), manifest, assets), folder);
+export function adoptProject(
+  manifest: Deck, assets: Map<string, ProjectAsset>, folder?: string, designMarkdown?: string,
+): ProjectState {
+  return initializeProject(projectState(randomUUID(), manifest, assets), folder, undefined, false, designMarkdown);
 }
 
 export function importProjectFolder(source: string, destination: string): ProjectState {
@@ -244,7 +249,8 @@ export function copyProject(source: ProjectState, folder: string): ProjectState 
   const copy = projectState(randomUUID(), manifest, new Map(source.assets), new Map(source.documents));
   copy.model = source.model;
   copy.modelsByRuntime = source.modelsByRuntime;
-  return initializeProject(copy, folder, source);
+  const design = readProjectDesign(source);
+  return initializeProject(copy, folder, source, false, design.revision === null ? undefined : design.markdown);
 }
 
 function restoreProject(loaded: LoadedProject): ProjectState {
@@ -576,7 +582,9 @@ export function newSlide(p: ProjectState, title?: string, layoutId?: string): Sl
   return { id, layout: layout.id, elements };
 }
 
-export function trySetTheme(p: ProjectState, theme: unknown): { ok: boolean; diags: Diagnostic[] } {
+export function trySetTheme(
+  p: ProjectState, theme: unknown, actor: "user" | "agent" = "user",
+): { ok: boolean; diags: Diagnostic[] } {
   const errs = subschemaErrors("theme", theme);
   if (errs.length) {
     return {
@@ -593,7 +601,7 @@ export function trySetTheme(p: ProjectState, theme: unknown): { ok: boolean; dia
   const candidate = structuredClone(p.manifest);
   candidate.theme = theme as Theme;
   return commit(p, candidate, {
-    actor: "user",
+    actor,
     scope: "deck",
     ops: [{ op: "add", path: "/theme", value: theme }],
   });

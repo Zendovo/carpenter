@@ -6,6 +6,8 @@ import { CANVAS } from "./types.js";
 import { deckLayouts, findLayout, slideLayout } from "./theme.js";
 import { furnitureElements } from "./furniture.js";
 import { isDiagram, resolveDiagram } from "./diagram.js";
+import { validateMap } from "./map.js";
+import { maskError } from "./mask.js";
 import { resolveComposition, walkElements } from "./composition.js";
 import type { PatchOp } from "./patch.js";
 
@@ -264,6 +266,23 @@ function shapeStage(bundle: DeckBundle): Diagnostic[] {
   const diags: Diagnostic[] = [];
   bundle.slideDocs.forEach((sd, i) => {
     sd.doc.elements.forEach((el) => {
+      if ("mask" in el && el.mask && !subschemaErrors("geometryMask", el.mask).length) {
+        const error = maskError(el.mask);
+        if (error) {
+          diags.push({ level: "error", code: "MASK_GEOMETRY", slide: i, target: el.id, message: error, fixes: [] });
+          return;
+        }
+      }
+      if (el.type === "map") {
+        if (subschemaErrors("mapElement", el).length) return;
+        const result = validateMap(el);
+        if (result.error) diags.push({ level: "error", code: "MAP_LAYOUT", slide: i, target: el.id, message: result.error, fixes: [] });
+        if (result.hiddenPins) diags.push({ level: "warning", code: "MAP_PINS_HIDDEN", slide: i, target: el.id,
+          message: `${result.hiddenPins} map pin(s) are outside the visible region or mask`, fixes: [] });
+        if (result.hiddenLabels) diags.push({ level: "warning", code: "MAP_LABELS_HIDDEN", slide: i, target: el.id,
+          message: `${result.hiddenLabels} visible map pin(s) have labels that need more space`, fixes: [] });
+        return;
+      }
       if (isDiagram(el)) {
         if (subschemaErrors(`${el.type}Element`, el).length > 0) return;
         const layout = resolveDiagram(el);

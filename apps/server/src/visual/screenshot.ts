@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { renderSlide, renderMarkupSvg, stageCss } from "@carpenter/renderer";
 import { fontCssForFile } from "@carpenter/fonts/server";
 import type { Deck, DrawMark, Slide } from "@carpenter/dialect";
+import { renderedInspection } from "./inspection.js";
 
 const CHROME_CANDIDATES = [
   process.env.CARPENTER_CHROME ?? process.env.PPTTHING_CHROME,
@@ -47,6 +48,7 @@ export interface Capture {
   bytes: Uint8Array;
   width: number;
   height: number;
+  findings?: string[];
 }
 
 interface SocketLike {
@@ -250,11 +252,7 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export async function renderHtmlToPng(
-  html: string,
-  width: number,
-  height: number,
-): Promise<Uint8Array> {
+async function renderHtml(html: string, width: number, height: number, inspect = false): Promise<Capture> {
   const chrome = findChrome();
   if (!chrome) throw new Error("headless Chrome not found (set CARPENTER_CHROME)");
   const tmp = mkdtempSync(join(tmpdir(), "carpenter-visual-"));
@@ -309,6 +307,17 @@ export async function renderHtmlToPng(
       "visual page assets",
     );
     await sleep(120);
+    let findings: string[] | undefined;
+    if (inspect) {
+      const inspection = await withTimeout(
+        cdp.call("Runtime.evaluate", { expression: renderedInspection, returnByValue: true }),
+        5_000,
+        "rendered layout inspection",
+      );
+      const result = (inspection.result as { value?: unknown } | undefined)?.value;
+      if (!Array.isArray(result)) throw new Error("Chrome returned no rendered layout findings");
+      findings = result;
+    }
     const shot = await withTimeout(
       cdp.call("Page.captureScreenshot", { format: "png", fromSurface: true }),
       20_000,
@@ -316,7 +325,7 @@ export async function renderHtmlToPng(
     );
     const data = shot.data;
     if (typeof data !== "string") throw new Error("Chrome returned no screenshot data");
-    return new Uint8Array(Buffer.from(data, "base64"));
+    return { bytes: new Uint8Array(Buffer.from(data, "base64")), width, height, findings };
   } finally {
     cdp?.close();
     try {
@@ -335,15 +344,14 @@ export async function renderHtmlToPng(
 export function captureSlide(input: CaptureInput): Promise<Capture> {
   return serial(async () => {
     const { html, width, height } = singleSlideHtml(input);
-    const bytes = await renderHtmlToPng(html, width, height);
-    return { bytes, width, height };
+    return renderHtml(html, width, height, true);
   });
 }
 
 export function captureThumbnail(input: CaptureInput): Promise<Uint8Array> {
-  return serial(() => {
+  return serial(async () => {
     const { html, width, height } = singleSlideHtml(input, 384);
-    return renderHtmlToPng(html, width, height);
+    return (await renderHtml(html, width, height)).bytes;
   });
 }
 
@@ -357,7 +365,7 @@ export function captureDeck(input: DeckCaptureInput): Promise<Capture[]> {
     const out: Capture[] = [];
     for (const page of pages) {
       const { html, width, height } = contactSheetHtml(input, page);
-      out.push({ bytes: await renderHtmlToPng(html, width, height), width, height });
+      out.push(await renderHtml(html, width, height));
     }
     return out;
   });

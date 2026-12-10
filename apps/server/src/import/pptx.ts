@@ -5,6 +5,7 @@ import {
   DEFAULT_LAYOUTS,
   DEFAULT_THEME,
   THEME_COLOR_KEYS,
+  maskError,
   type Background,
   type ChartElement,
   type ChartKind,
@@ -21,6 +22,7 @@ import {
   type Theme,
   type ThemeColorKey,
   type Transition,
+  type VectorPath,
 } from "@carpenter/dialect";
 import { imageSize } from "@carpenter/writer";
 import type { ProjectAsset } from "../state/store.js";
@@ -480,12 +482,73 @@ function flips(spPr: Xml): { flipH?: boolean; flipV?: boolean } {
   };
 }
 
-function shapeFromSp(shape: Xml, box: ShapeElement["box"], scale: number): ShapeElement | null {
+const orderedXml = new XMLParser({
+  preserveOrder: true, ignoreAttributes: false, attributeNamePrefix: "@", removeNSPrefix: true,
+  parseTagValue: false, parseAttributeValue: false,
+});
+
+function orderedChild(nodes: Xml[] | undefined, name: string): Xml | undefined {
+  return nodes?.find((node) => name in node);
+}
+
+function nativePaths(bytes: Uint8Array): Map<string, VectorPath[]> {
+  const geometry = new Map<string, VectorPath[]>();
+  const doc = orderedXml.parse(new TextDecoder().decode(bytes)) as Xml[];
+  const slide = orderedChild(doc, "sld")?.sld;
+  const content = orderedChild(slide, "cSld")?.cSld;
+  const tree: Xml[] = orderedChild(content, "spTree")?.spTree ?? [];
+  for (const node of tree) {
+    const shape = node.sp ?? node.pic;
+    if (!shape) continue;
+    const nv = node.sp ? orderedChild(shape, "nvSpPr")?.nvSpPr : orderedChild(shape, "nvPicPr")?.nvPicPr;
+    const id = orderedChild(nv, "cNvPr")?.[":@"]?.["@id"];
+    const props = orderedChild(shape, "spPr")?.spPr;
+    const custom = orderedChild(props, "custGeom")?.custGeom;
+    const list: Xml[] = orderedChild(custom, "pathLst")?.pathLst ?? [];
+    if (!id || !list.length) continue;
+
+    const paths: VectorPath[] = [];
+    let unsupported = false;
+    for (const node of list) {
+      const width = num(node[":@"]?.["@w"]);
+      const height = num(node[":@"]?.["@h"]);
+      if (width <= 0 || height <= 0) { unsupported = true; break; }
+      let subpath: VectorPath | undefined;
+      for (const command of asArray<Xml>(node.path)) {
+        if (command.close !== undefined && subpath) {
+          subpath.closed = true;
+          continue;
+        }
+        const point = orderedChild(command.moveTo ?? command.lnTo, "pt")?.[":@"];
+        if (!point) { unsupported = true; break; }
+        if (command.moveTo !== undefined) {
+          subpath = { points: [] };
+          paths.push(subpath);
+        }
+        subpath?.points.push({ x: Math.max(0, Math.min(1, num(point["@x"]) / width)), y: Math.max(0, Math.min(1, num(point["@y"]) / height)) });
+      }
+    }
+    if (!unsupported && paths.length && paths.every((p) => p.points.length >= (p.closed ? 3 : 2))) geometry.set(String(id), paths);
+  }
+  return geometry;
+}
+
+function shapeFromSp(shape: Xml, box: ShapeElement["box"], scale: number, native?: VectorPath[]): ShapeElement | null {
   const spPr = shape.spPr ?? {};
   const prst = spPr.prstGeom?.["@prst"];
   let kind: ShapeKind | undefined = PRST_SHAPES[prst];
   let points: ShapeElement["points"];
+  let paths: ShapeElement["paths"];
 
+  if (!kind) {
+    if (native && (native.length > 1 || native[0]?.closed)) {
+      kind = "path";
+      paths = native;
+    } else if (native?.[0]) {
+      kind = "polyline";
+      points = native[0].points;
+    }
+  }
   if (!kind) {
     const pathNode = asArray<Xml>(spPr.custGeom?.pathLst?.path)[0];
     if (!pathNode) return null;
@@ -534,6 +597,7 @@ function shapeFromSp(shape: Xml, box: ShapeElement["box"], scale: number): Shape
     if (kind === "line" && arrow === "end") el.shape = "arrow";
   }
   if (points) el.points = points;
+  if (paths) el.paths = paths;
   const name = shape.nvSpPr?.cNvPr?.["@descr"] ?? shape.nvSpPr?.cNvPr?.["@name"];
   if (typeof name === "string" && name.trim()) el.alt = name.trim().slice(0, 500);
   return el;
@@ -656,8 +720,14 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
     let elIndex = 0;
     const nextId = () => `s${index + 1}.e${++elIndex}`;
     const spTree = sld.cSld.spTree ?? {};
+    const hasCustom = [...asArray<Xml>(spTree.sp), ...asArray<Xml>(spTree.pic)].some((node) => node.spPr?.custGeom);
+    let paths = new Map<string, VectorPath[]>();
+    if (hasCustom) {
+      try { paths = nativePaths(zip[slidePath]!); } catch { /* fall back to preset and single-path import */ }
+    }
 
     for (const shape of asArray<Xml>(spTree.sp)) {
+      const native = paths.get(String(shape.nvSpPr?.cNvPr?.["@id"]));
       const ph = shape.nvSpPr?.nvPr?.ph;
       const type = ph?.["@type"];
       const idx = ph?.["@idx"];
@@ -671,7 +741,7 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
       const text = textFromShape(shape, theme, fontScale);
       if (!text) {
         if (ph || !shapeBox) continue;
-        const shapeEl = shapeFromSp(shape, shapeBox, fontScale);
+        const shapeEl = shapeFromSp(shape, shapeBox, fontScale, native);
         if (shapeEl) {
           shapeEl.id = nextId();
           slide.elements.push(shapeEl);
@@ -692,7 +762,7 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
         !type && shapeBox &&
         (spPr.solidFill !== undefined || spPr.ln !== undefined || spPr.custGeom !== undefined)
       ) {
-        const shapeEl = shapeFromSp(shape, shapeBox, fontScale);
+        const shapeEl = shapeFromSp(shape, shapeBox, fontScale, native);
         if (shapeEl) {
           shapeEl.id = nextId();
           slide.elements.push(shapeEl);
@@ -721,6 +791,10 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
         warnings.push(`slide ${index + 1}: image ${String(embed)} missing`);
         continue;
       }
+      const native = paths.get(String(pic.nvPicPr?.cNvPr?.["@id"]));
+      const points = native?.length === 1 && native[0]?.closed ? [...native[0].points] : [];
+      if (points.length > 1 && points[0]!.x === points.at(-1)!.x && points[0]!.y === points.at(-1)!.y) points.pop();
+      const mask = { kind: "polygon" as const, points };
       slide.elements.push({
         id: nextId(),
         type: "image",
@@ -728,6 +802,7 @@ export function importPptx(bytes: Uint8Array, filename: string): Imported {
         box,
         src,
         fit: "fill",
+        ...(points.length >= 3 && points.length <= 256 && !maskError(mask) ? { mask } : {}),
         ...(pic.nvPicPr?.cNvPr?.["@descr"] ? { alt: String(pic.nvPicPr.cNvPr["@descr"]) } : {}),
       });
     }
